@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0c10">
+<title>拾光相册 · 自动整理你的照片</title>
+<link rel="icon" href="favicon.ico">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="拾光相册">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<section class="auth" id="authScreen" aria-label="登录">
+  <div class="auth-bg"></div>
+  <div class="auth-card">
+    <div class="auth-left">
+      <div class="auth-brand">
+        <span class="brand-mark">
+          <svg viewBox="0 0 32 32" fill="none" aria-hidden="true">
+            <rect x="2" y="6" width="28" height="21" rx="6" stroke="currentColor" stroke-width="2"/>
+            <circle cx="16" cy="16.5" r="6.5" stroke="currentColor" stroke-width="2"/>
+            <circle cx="16" cy="16.5" r="2" fill="currentColor"/>
+            <path d="M8 6l2-3h12l2 3" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
+          </svg>
+        </span>
+        <span class="brand-name">拾光相册<small>PHOTO NEST</small></span>
+      </div>
+      <p class="eyebrow">LOCAL ACCOUNT · 本地账户</p>
+      <h1>登录你的<br><em>本地相册</em></h1>
+      <p class="auth-lede">照片保存在这台设备的浏览器里，不会上传。登录后，导入和整理结果会自动保存，下次打开还在。</p>
+      <ul class="auth-points">
+        <li>本地账户，密码只在本机校验</li>
+        <li>照片 / 缩略图存进浏览器 IndexedDB</li>
+        <li>换个账户，就是另一本相册</li>
+      </ul>
+      <p class="auth-fineprint">这不是云端账号：清空浏览器数据会丢失相册，也无法在另一台设备登录同一账户。</p>
+    </div>
+
+    <div class="auth-panel">
+      <div class="auth-tabs" role="tablist">
+        <button type="button" id="authTabLogin" class="active" role="tab" aria-selected="true">登录</button>
+        <button type="button" id="authTabRegister" role="tab" aria-selected="false">创建账户</button>
+      </div>
+
+      <form id="loginForm" class="auth-form">
+        <label class="auth-field">
+          <span>用户名</span>
+          <input id="loginName" autocomplete="username" maxlength="20" placeholder="例如：小许" required>
+        </label>
+        <label class="auth-field">
+          <span>密码</span>
+          <span class="pass-wrap">
+            <input id="loginPass" type="password" autocomplete="current-password" maxlength="128" placeholder="至少 6 位" required>
+            <button type="button" class="pass-toggle" data-target="loginPass">显示</button>
+          </span>
+        </label>
+        <p class="auth-error" id="loginError" role="alert"></p>
+        <button class="btn primary auth-submit" type="submit">登录</button>
+      </form>
+
+      <form id="registerForm" class="auth-form hidden">
+        <label class="auth-field">
+          <span>用户名</span>
+          <input id="regName" autocomplete="username" maxlength="20" placeholder="2–20 个字符" required>
+        </label>
+        <label class="auth-field">
+          <span>密码</span>
+          <span class="pass-wrap">
+            <input id="regPass" type="password" autocomplete="new-password" maxlength="128" placeholder="至少 6 位" required>
+            <button type="button" class="pass-toggle" data-target="regPass">显示</button>
+          </span>
+        </label>
+        <label class="auth-field">
+          <span>确认密码</span>
+          <input id="regPass2" type="password" autocomplete="new-password" maxlength="128" placeholder="再输入一次" required>
+        </label>
+        <p class="auth-error" id="registerError" role="alert"></p>
+        <button class="btn primary auth-submit" type="submit">创建并登录</button>
+      </form>
+
+      <p class="auth-warning hidden" id="authSecureWarning">当前地址不是 HTTPS，浏览器不允许安全地创建账户。请用 HTTPS 地址打开，或先访客试用。</p>
+      <button type="button" class="auth-guest" id="guestBtn">先不登录，访客试用 →</button>
+      <p class="auth-note">忘记密码无法找回：账户只在本机，照片也只在本机。</p>
+    </div>
+  </div>
+</section>
+
+<div class="app hidden" id="appShell">
+  <header class="topbar">
+    <a class="brand" href="./" aria-label="拾光相册">
+      <span class="brand-mark">
+        <svg viewBox="0 0 32 32" fill="none" aria-hidden="true">
+          <rect x="2" y="6" width="28" height="21" rx="6" stroke="currentColor" stroke-width="2"/>
+          <circle cx="16" cy="16.5" r="6.5" stroke="currentColor" stroke-width="2"/>
+          <circle cx="16" cy="16.5" r="2" fill="currentColor"/>
+          <path d="M8 6l2-3h12l2 3" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
+        </svg>
+      </span>
+      <span class="brand-name">拾光相册<small>PHOTO NEST</small></span>
+    </a>
+    <div class="top-actions">
+      <span class="local-pill"><span class="pulse"></span>本地识别 · 不上传</span>
+      <button class="btn ghost" id="demoBtn">示例相册</button>
+      <button class="btn ghost" id="organizeBtn" title="把照片按相册复制到新文件夹（不改动原文件）">整理到文件夹</button>
+      <div class="menu-wrap">
+        <button class="btn ghost" id="exportBtn" aria-haspopup="menu" aria-expanded="false">导出</button>
+        <div class="menu hidden" id="exportMenu" role="menu">
+          <button data-export="json" role="menuitem">导出 JSON 清单</button>
+          <button data-export="csv" role="menuitem">导出 CSV 表格</button>
+          <button data-export="zip" role="menuitem">导出照片 ZIP（按相册）</button>
+        </div>
+      </div>
+      <button class="btn primary" id="importBtn">导入照片</button>
+      <span class="save-pill" id="savePill">访客</span>
+      <div class="account-wrap">
+        <button class="account-btn" id="accountBtn" aria-label="账户" aria-haspopup="menu" aria-expanded="false">
+          <span id="avatar">访</span>
+        </button>
+        <div class="menu account-menu hidden" id="accountMenu" role="menu">
+          <div class="account-head">
+            <b id="menuName">访客</b>
+            <span id="menuSaved">照片不会保存</span>
+          </div>
+          <button id="menuLogin" role="menuitem" class="hidden">登录 / 注册</button>
+          <button id="menuLogout" role="menuitem">退出登录</button>
+        </div>
+      </div>
+      <button class="icon-btn" id="themeBtn" title="切换明暗主题" aria-label="切换明暗主题">
+        <svg class="i-moon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 019.5 4 8.5 8.5 0 1020 14.5z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+        <svg class="i-sun" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="4" stroke="currentColor" stroke-width="1.8"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M19.1 4.9l-1.4 1.4M6.3 17.7l-1.4 1.4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <main>
+    <section class="welcome" id="welcome">
+      <div class="hero">
+        <div class="hero-copy">
+          <p class="eyebrow">AUTO ALBUM · 本地智能整理</p>
+          <h1>把几千张照片，<br><em>自动收进对的相册</em></h1>
+          <p class="lede">拖入一个文件夹，拾光会逐张分析画面、元数据和文件名，自动分出游戏、截图、文档、人物、美食、风景、夜景、全景、动图、视频。全部在本机完成，照片不会离开这台电脑。</p>
+          <div class="hero-actions">
+            <button class="btn primary lg" id="heroImport">选择照片文件夹</button>
+            <button class="btn ghost lg" id="heroDemo">先看看示例</button>
+          </div>
+          <div class="hero-facts">
+            <span>12 个相册</span><span>季节 / 人数筛选</span><span>离线分析</span><span>支持拖拽</span>
+          </div>
+        </div>
+        <div class="hero-visual" aria-hidden="true">
+          <div class="stack-card c1"><div class="stack-cover g1"></div><div class="stack-foot"><b>游戏</b><span>86</span></div></div>
+          <div class="stack-card c2"><div class="stack-cover g2"></div><div class="stack-foot"><b>风景</b><span>214</span></div></div>
+          <div class="stack-card c3"><div class="stack-cover g3"></div><div class="stack-foot"><b>人物</b><span>168</span></div></div>
+          <div class="stack-glow"></div>
+        </div>
+      </div>
+
+      <div class="dropzone" id="dropzone">
+        <div class="dz-icon">
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M4 15v3.5A1.5 1.5 0 005.5 20h13a1.5 1.5 0 001.5-1.5V15" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        </div>
+        <div class="dz-copy">
+          <b>把照片文件夹拖到这里</b>
+          <span>支持子文件夹；也可以手动选择，文件不会被修改</span>
+        </div>
+        <div class="dz-actions">
+          <button class="btn primary" id="browseFolder">选择文件夹</button>
+          <button class="btn ghost" id="browseFiles">选择照片</button>
+        </div>
+      </div>
+
+      <div class="steps">
+        <div class="step"><span>01</span><b>导入</b><p>拖入文件夹或手动勾选照片，可反复追加。</p></div>
+        <div class="step"><span>02</span><b>识别</b><p>元数据 + 画面特征双层判断，每张都给依据和置信度。</p></div>
+        <div class="step"><span>03</span><b>归档</b><p>自动归入相册；可拖动改判，可导出清单或复制成文件夹。</p></div>
+      </div>
+
+      <div class="album-preview" id="albumPreview"></div>
+      <p class="welcome-note" id="welcomeNote">纯前端运行 · 本地账户 · 照片保存在本机 · 不上传</p>
+    </section>
+
+    <section class="workspace hidden" id="workspace">
+      <aside class="sidebar">
+        <div class="side-top">
+          <button class="nav-item" data-view="all">
+            <span class="nav-cover all"><svg viewBox="0 0 24 24" fill="none"><rect x="3" y="3" width="7" height="7" rx="2" stroke="currentColor" stroke-width="1.7"/><rect x="14" y="3" width="7" height="7" rx="2" stroke="currentColor" stroke-width="1.7"/><rect x="3" y="14" width="7" height="7" rx="2" stroke="currentColor" stroke-width="1.7"/><rect x="14" y="14" width="7" height="7" rx="2" stroke="currentColor" stroke-width="1.7"/></svg></span>
+            <span class="nav-label">全部照片</span><b id="countAll">0</b>
+          </button>
+          <button class="nav-item" data-view="burst">
+            <span class="nav-cover burst"><svg viewBox="0 0 24 24" fill="none"><rect x="7" y="4" width="14" height="12" rx="2" stroke="currentColor" stroke-width="1.7"/><path d="M3 8v10a2 2 0 002 2h10" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></span>
+            <span class="nav-label">连拍组</span><b id="countBurst">0</b>
+          </button>
+        </div>
+        <p class="side-title">类型相册</p>
+        <div class="side-albums" id="albumNav"></div>
+        <div class="side-foot">
+          <p class="side-stat" id="statLine"></p>
+          <button class="btn subtle" id="resetBtn">恢复自动分类</button>
+          <button class="btn subtle danger" id="clearBtn">清空相册</button>
+        </div>
+      </aside>
+
+      <div class="content">
+        <div class="view-head">
+          <div class="view-title">
+            <h2 id="viewTitle">全部照片</h2>
+            <p id="viewSub"></p>
+          </div>
+          <div class="view-tools">
+            <button class="btn ghost" id="selectBtn">选择</button>
+            <label class="search">
+              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="11" cy="11" r="6.5" stroke="currentColor" stroke-width="1.8"/><path d="M16 16l4 4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+              <input id="search" type="search" placeholder="搜索文件名、路径…" autocomplete="off">
+            </label>
+            <select id="sortSelect" class="mini-select" aria-label="排序">
+              <option value="date-desc">时间：新 → 旧</option>
+              <option value="date-asc">时间：旧 → 新</option>
+              <option value="name">文件名</option>
+              <option value="conf-asc">置信度：低 → 高</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="filterbar">
+          <div class="filter-group" id="seasonChips"></div>
+          <div class="filter-sep"></div>
+          <div class="filter-group" id="peopleChips"></div>
+          <div class="filter-sep"></div>
+          <select id="yearSelect" class="mini-select" aria-label="年份"></select>
+          <div class="filter-group" id="gameChips"></div>
+        </div>
+
+        <div id="grid" class="grid"></div>
+        <div id="emptyView" class="empty-view hidden">
+          <div class="empty-art">◍</div>
+          <h3>没有匹配的照片</h3>
+          <p>换个关键词，或者清掉筛选条件试试。</p>
+          <button class="btn ghost" id="clearFilters">清除筛选</button>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div id="lightbox" class="lightbox hidden" role="dialog" aria-modal="true" aria-label="照片详情">
+  <div class="lb-backdrop" data-close></div>
+  <div class="lb-panel">
+    <button class="lb-close" id="lbClose" aria-label="关闭">×</button>
+    <button class="lb-nav prev" id="lbPrev" aria-label="上一张">‹</button>
+    <button class="lb-nav next" id="lbNext" aria-label="下一张">›</button>
+    <div class="lb-stage" id="lbStage"></div>
+    <aside class="lb-info">
+      <div class="lb-title">
+        <h3 id="lbName"></h3>
+        <p id="lbPath"></p>
+      </div>
+      <div class="lb-tags" id="lbTags"></div>
+      <div class="lb-conf">
+        <div class="bar"><i id="lbConfBar"></i></div>
+        <span id="lbConf"></span>
+      </div>
+      <label class="lb-field">归入相册
+        <select id="lbAlbum"></select>
+      </label>
+      <div class="lb-block">
+        <h4>判断依据</h4>
+        <div class="reason-list" id="lbReasons"></div>
+      </div>
+      <dl class="meta-list" id="lbMeta"></dl>
+    </aside>
+  </div>
+</div>
+
+<div id="selectionBar" class="selection-bar hidden">
+  <b id="selCount">已选 0 张</b>
+  <button class="btn subtle" id="selAll">全选</button>
+  <select id="selAlbum" class="mini-select" aria-label="移动到相册"></select>
+  <button class="btn primary" id="selMove">移动</button>
+  <button class="btn subtle danger" id="selDelete">删除</button>
+  <button class="btn subtle" id="selCancel">取消</button>
+</div>
+
+<div id="progress" class="progress hidden">
+  <div class="progress-inner">
+    <div class="spin" aria-hidden="true"></div>
+    <div class="progress-text">
+      <b id="progressTitle">正在本地识别…</b>
+      <span id="progressFile"></span>
+    </div>
+    <div class="progress-bar"><i id="progressBar"></i></div>
+    <span class="progress-count" id="progressCount"></span>
+    <button class="btn subtle" id="cancelBtn">停止</button>
+  </div>
+</div>
+
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+<div id="dragOverlay" class="drag-overlay hidden">
+  <div class="drag-card">
+    <span class="drag-icon">↓</span>
+    <b>松开就导入</b>
+    <p>照片只在本机分析，不会上传</p>
+  </div>
+</div>
+
+<input type="file" id="fileInput" accept="image/*,video/*" multiple hidden>
+<input type="file" id="dirInput" webkitdirectory directory multiple hidden>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

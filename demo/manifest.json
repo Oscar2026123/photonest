@@ -1,0 +1,260 @@
+[
+  {
+    "file": "landscape_20260405.jpg",
+    "name": "landscape_20260405.jpg",
+    "path": "照片/2026-04/landscape_20260405.jpg",
+    "mtime": 1775355630000,
+    "expect": {
+      "album": "landscape",
+      "season": "spring",
+      "people": "none"
+    },
+    "note": "春日山野"
+  },
+  {
+    "file": "autumn_20261018.jpg",
+    "name": "autumn_20261018.jpg",
+    "path": "照片/2026-10/autumn_20261018.jpg",
+    "mtime": 1792309212000,
+    "expect": {
+      "album": "landscape",
+      "season": "autumn",
+      "people": "none"
+    },
+    "note": "秋日林道"
+  },
+  {
+    "file": "pano_20260720.jpg",
+    "name": "pano_20260720.jpg",
+    "path": "照片/2026-07/pano_20260720.jpg",
+    "mtime": 1784538300000,
+    "expect": {
+      "album": "panorama",
+      "season": "summer",
+      "people": "none"
+    },
+    "note": "海边全景"
+  },
+  {
+    "file": "night_20261231.jpg",
+    "name": "night_20261231.jpg",
+    "path": "照片/2026-12/night_20261231.jpg",
+    "mtime": 1798723800000,
+    "expect": {
+      "album": "night",
+      "season": "winter",
+      "people": "none"
+    },
+    "note": "跨年城市夜景"
+  },
+  {
+    "file": "selfie_20260418.jpg",
+    "name": "selfie_20260418.jpg",
+    "path": "照片/2026-04/selfie_20260418.jpg",
+    "mtime": 1776474720000,
+    "expect": {
+      "album": "portrait",
+      "season": "spring",
+      "people": "single"
+    },
+    "note": "自拍"
+  },
+  {
+    "file": "group_20260501.jpg",
+    "name": "group_20260501.jpg",
+    "path": "照片/2026-05/group_20260501.jpg",
+    "mtime": 1777615200000,
+    "expect": {
+      "album": "portrait",
+      "season": "spring",
+      "people": "group"
+    },
+    "note": "三人合影"
+  },
+  {
+    "file": "portrait_20260520.jpg",
+    "name": "portrait_20260520.jpg",
+    "path": "照片/2026-05/portrait_20260520.jpg",
+    "mtime": 1779265200000,
+    "expect": {
+      "album": "portrait",
+      "season": "spring",
+      "people": "single"
+    },
+    "note": "单人肖像"
+  },
+  {
+    "file": "food_20260912.jpg",
+    "name": "food_20260912.jpg",
+    "path": "照片/2026-09/food_20260912.jpg",
+    "mtime": 1789187400000,
+    "expect": {
+      "album": "food",
+      "season": "autumn",
+      "people": "none"
+    },
+    "note": "周末餐桌"
+  },
+  {
+    "file": "Screenshot_20260305.png",
+    "name": "Screenshot_20260305-214512.png",
+    "path": "手机/截图/Screenshot_20260305-214512.png",
+    "mtime": 1772718312000,
+    "expect": {
+      "album": "screenshot",
+      "season": "spring",
+      "people": "none"
+    },
+    "note": "手机主屏截图"
+  },
+  {
+    "file": "wechat_20260312.png",
+    "name": "微信截图_20260312_142233.png",
+    "path": "手机/截图/微信截图_20260312_142233.png",
+    "mtime": 1773296553000,
+    "expect": {
+      "album": "screenshot",
+      "season": "spring",
+      "people": "none"
+    },
+    "note": "聊天记录"
+  },
+  {
+    "file": "contract_20260220.png",
+    "name": "扫描件_租赁合同.png",
+    "path": "扫描件/扫描件_租赁合同.png",
+    "mtime": 1771552800000,
+    "expect": {
+      "album": "document",
+      "season": "winter",
+      "people": "none"
+    },
+    "note": "扫描合同"
+  },
+  {
+    "file": "invoice_20260220.jpg",
+    "name": "IMG_20260220_发票.jpg",
+    "path": "照片/2026-02/IMG_20260220_发票.jpg",
+    "mtime": 1771582320000,
+    "expect": {
+      "album": "document",
+      "season": "winter",
+      "people": "none"
+    },
+    "note": "发票"
+  },
+  {
+    "file": "genshin_20260312.png",
+    "name": "原神_20260312_221401.png",
+    "path": "Games/原神/截图/原神_20260312_221401.png",
+    "mtime": 1773324841000,
+    "expect": {
+      "album": "game",
+      "game": "原神",
+      "season": "spring",
+      "people": "none"
+    },
+    "note": "游戏截图"
+  },
+  {
+    "file": "cs2_20260314.jpg",
+    "name": "20260314200503_1.jpg",
+    "path": "D:/Steam/userdata/76561198000000000/760/remote/730/screenshots/20260314200503_1.jpg",
+    "mtime": 1773489903000,
+    "expect": {
+      "album": "game",
+      "game": "CS2",
+      "season": "spring",
+      "people": "none"
+    },
+    "note": "Steam 截图目录"
+  },
+  {
+    "file": "IMG_5101.jpg",
+    "name": "IMG_5101.jpg",
+    "path": "照片/2026-06/连拍/IMG_5101.jpg",
+    "mtime": 1780277400000,
+    "expect": {
+      "album": "landscape",
+      "season": "summer",
+      "people": "none",
+      "burst": true
+    },
+    "note": "连拍组"
+  },
+  {
+    "file": "IMG_5102.jpg",
+    "name": "IMG_5102.jpg",
+    "path": "照片/2026-06/连拍/IMG_5102.jpg",
+    "mtime": 1780277400400,
+    "expect": {
+      "album": "landscape",
+      "season": "summer",
+      "people": "none",
+      "burst": true
+    },
+    "note": "连拍组"
+  },
+  {
+    "file": "IMG_5103.jpg",
+    "name": "IMG_5103.jpg",
+    "path": "照片/2026-06/连拍/IMG_5103.jpg",
+    "mtime": 1780277400800,
+    "expect": {
+      "album": "landscape",
+      "season": "summer",
+      "people": "none",
+      "burst": true
+    },
+    "note": "连拍组"
+  },
+  {
+    "file": "IMG_5104.jpg",
+    "name": "IMG_5104.jpg",
+    "path": "照片/2026-06/连拍/IMG_5104.jpg",
+    "mtime": 1780277401200,
+    "expect": {
+      "album": "landscape",
+      "season": "summer",
+      "people": "none",
+      "burst": true
+    },
+    "note": "连拍组"
+  },
+  {
+    "file": "anim_20260601.gif",
+    "name": "anim_20260601.gif",
+    "path": "下载/anim_20260601.gif",
+    "mtime": 1780315200000,
+    "expect": {
+      "album": "animation",
+      "season": "summer",
+      "people": "none"
+    },
+    "note": "动图"
+  },
+  {
+    "file": "VID_20260310.mp4",
+    "name": "VID_20260310_120000.mp4",
+    "path": "视频/2026-03/VID_20260310_120000.mp4",
+    "mtime": 1773115200000,
+    "expect": {
+      "album": "video",
+      "season": "spring",
+      "people": "none"
+    },
+    "note": "视频占位"
+  },
+  {
+    "file": "IMG_9001.jpg",
+    "name": "IMG_9001.jpg",
+    "path": "照片/2026-01/IMG_9001.jpg",
+    "mtime": 1767229200000,
+    "expect": {
+      "album": "other",
+      "season": "winter",
+      "people": "none"
+    },
+    "note": "纹理墙面"
+  }
+]
