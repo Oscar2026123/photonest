@@ -3,6 +3,7 @@
  * ZIP 为纯前端实现（store 模式，不压缩，照片本身已压缩）。
  */
 import { ALBUM_MAP, SEASONS, PEOPLE } from './classify.js';
+import { CATEGORY_MAP, TYPE_MAP, subName, typeSubName } from './taxonomy.js';
 
 const SEASON_NAME = Object.fromEntries(SEASONS.map((s) => [s.id, s.name]));
 const PEOPLE_NAME = Object.fromEntries(PEOPLE.map((p) => [p.id, p.name]));
@@ -29,21 +30,25 @@ function dateInfo(ms) {
 }
 
 export function photosToJson(photos) {
-  const byAlbum = new Map();
+  const byCategory = new Map();
   for (const p of photos) {
-    const id = p.albumId || 'other';
-    if (!byAlbum.has(id)) byAlbum.set(id, []);
-    byAlbum.get(id).push(p);
+    const id = p.category || 'other';
+    if (!byCategory.has(id)) byCategory.set(id, []);
+    byCategory.get(id).push(p);
   }
-  const albums = [...byAlbum.entries()].map(([id, list]) => ({
+  const categories = [...byCategory.entries()].map(([id, list]) => ({
     id,
-    name: ALBUM_MAP[id] ? ALBUM_MAP[id].name : '未分类',
+    name: CATEGORY_MAP[id] ? CATEGORY_MAP[id].name : '未归类',
     count: list.length,
     photos: list.map((p) => ({
       name: p.name,
       path: p.path,
       capturedAt: p.date ? new Date(p.date).toISOString() : null,
       season: SEASON_NAME[p.season] || null,
+      category: CATEGORY_MAP[p.category] ? CATEGORY_MAP[p.category].name : '未归类',
+      subcategory: p.subcategory ? subName(p.category, p.subcategory) : null,
+      type: TYPE_MAP[p.type] ? TYPE_MAP[p.type].name : '未归类',
+      typeSub: p.typeSub ? typeSubName(p.type, p.typeSub) : null,
       people: PEOPLE_NAME[p.people] || null,
       contentTag: p.contentTag || null,
       game: p.gameTitle || null,
@@ -63,18 +68,21 @@ export function photosToJson(photos) {
     app: '拾光相册 PhotoNest',
     exportedAt: new Date().toISOString(),
     total: photos.length,
-    albums,
+    categories,
   };
 }
 
 export function photosToCsv(photos) {
-  const headers = ['相册', '文件名', '原始路径', '拍摄时间', '季节', '人数', '内容标签', '游戏', '置信度', '判断依据', '宽度', '高度', '大小(字节)', '类型', '手动改判', '连拍'];
+  const headers = ['分类', '子分类', '类型', '类型子类', '文件名', '原始路径', '拍摄时间', '季节', '人数', '内容标签', '游戏', '置信度', '判断依据', '宽度', '高度', '大小(字节)', '文件类型', '手动改判', '连拍'];
   const esc = (v) => {
     const s = v == null ? '' : String(v);
     return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
   const rows = photos.map((p) => [
-    ALBUM_MAP[p.albumId] ? ALBUM_MAP[p.albumId].name : '未分类',
+    CATEGORY_MAP[p.category] ? CATEGORY_MAP[p.category].name : '未归类',
+    p.subcategory ? subName(p.category, p.subcategory) : '',
+    TYPE_MAP[p.type] ? TYPE_MAP[p.type].name : '未归类',
+    p.typeSub ? typeSubName(p.type, p.typeSub) : '',
     p.name,
     p.path,
     p.date ? dateInfo(p.date).text : '',

@@ -1084,3 +1084,94 @@ h1, h2, h3, h4, p { margin: 0; }
   .selection-bar b { width: 100%; text-align: center; }
   .selection-bar .mini-select { flex: 1; min-width: 120px; }
 }
+
+/* ---------- 三层分类导航 ---------- */
+.sidebar { display: none !important; }
+.workspace {
+  grid-template-columns: minmax(0, 1fr);
+  max-width: 1600px;
+  padding-top: 16px;
+}
+.content { width: 100%; }
+.more-wrap { position: relative; }
+.more-menu { min-width: 176px; }
+.more-menu .menu-item { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.more-menu .menu-item span { color: var(--muted-2); font-size: 11px; }
+.more-menu .menu-item.danger { color: var(--bad); }
+.more-menu .menu-item.active { color: var(--accent); background: rgba(124,156,255,.1); }
+
+.taxonomy {
+  position: sticky;
+  top: var(--topbar-h);
+  z-index: 30;
+  margin: 14px 0 18px;
+  padding: 9px 12px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--bg) 90%, transparent);
+  backdrop-filter: blur(16px) saturate(140%);
+  box-shadow: 0 10px 30px rgba(0,0,0,.18);
+}
+[data-theme="light"] .taxonomy { background: rgba(255,255,255,.88); }
+.tax-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  padding: 5px 0;
+}
+.tax-row + .tax-row { border-top: 1px dashed var(--line); }
+.tax-label {
+  flex: 0 0 34px;
+  color: var(--muted-2);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .12em;
+}
+.tax-label.season { color: #7ddb9a; }
+.tax-scroll {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  scroll-behavior: smooth;
+}
+.tax-scroll::-webkit-scrollbar { display: none; }
+.tax-scroll .chip { flex: 0 0 auto; height: 27px; padding: 0 9px; font-size: 11.5px; }
+.tax-scroll .chip.cat { height: 31px; padding: 0 11px; font-size: 12.5px; font-weight: 600; color: var(--text-2); }
+.tax-scroll .chip.cat.active {
+  color: var(--text);
+  border-color: rgba(124,156,255,.45);
+  background: linear-gradient(135deg, rgba(124,156,255,.22), rgba(181,140,255,.14));
+}
+.tax-scroll .chip.season-active { color: #a9f3cf; border-color: rgba(61,220,151,.4); background: rgba(61,220,151,.1); }
+.tax-scroll .chip.ai { color: #ffd27a; border-color: rgba(255,176,32,.25); background: rgba(255,176,32,.07); }
+.sub-mark { flex: 0 0 auto; color: var(--accent-2); font-size: 13px; font-weight: 700; margin: 0 1px; }
+.tax-sep { flex: 0 0 auto; width: 1px; height: 17px; margin: 0 4px; background: var(--line-strong); }
+.tax-scroll .chip.sub-chip { color: #c9bdff; border-color: rgba(181,140,255,.22); background: rgba(181,140,255,.08); }
+.tax-scroll .chip.sub-chip.active { color: #f0eaff; border-color: rgba(181,140,255,.55); background: rgba(181,140,255,.2); }
+.tax-scroll .chip.other-chip { color: var(--muted); }
+.tax-empty { color: var(--muted-2); font-size: 11px; padding: 0 4px; }
+
+@media (max-width: 760px) {
+  .taxonomy { top: var(--topbar-h); margin: 10px 0 12px; padding: 7px 9px; border-radius: 12px; }
+  .tax-row { gap: 7px; padding: 4px 0; }
+  .tax-label { flex-basis: 28px; font-size: 9px; letter-spacing: .06em; }
+  .tax-scroll .chip { height: 25px; padding: 0 8px; font-size: 10.5px; }
+  .tax-scroll .chip.cat { height: 29px; padding: 0 9px; font-size: 11.5px; }
+  .tax-scroll .chip i { font-size: 9px; }
+}
+.tax-scroll .chip.drop-target {
+  border-color: var(--accent);
+  background: rgba(124,156,255,.2);
+  color: var(--text);
+}
+@media (max-width: 560px) {
+  .view-tools { gap: 6px; }
+  .view-tools .search { min-width: 0; padding: 0 9px; }
+  .view-tools #sortSelect { width: 104px; max-width: 104px; padding-left: 8px; padding-right: 22px; font-size: 10px; background-position: calc(100% - 13px) 15px, calc(100% - 8px) 15px; }
+  .view-tools .search input { font-size: 11px; }
+}

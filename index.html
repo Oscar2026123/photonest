@@ -142,19 +142,19 @@
         <div class="hero-copy">
           <p class="eyebrow">AUTO ALBUM · 本地智能整理</p>
           <h1>把几千张照片，<br><em>自动收进对的相册</em></h1>
-          <p class="lede">拖入一个文件夹，拾光会逐张分析画面、元数据和文件名，自动分出游戏、截图、文档、人物、美食、风景、夜景、全景、动图、视频。全部在本机完成，照片不会离开这台电脑。</p>
+          <p class="lede">拖入一个文件夹，拾光会逐张分析画面、元数据和文件名，自动分成人像、风景、建筑、美食、动植物，并区分实拍、截图、视频、屏幕录制、文档和 AI 生成图。全部在本机完成，照片不会离开这台电脑。</p>
           <div class="hero-actions">
             <button class="btn primary lg" id="heroImport">选择照片文件夹</button>
             <button class="btn ghost lg" id="heroDemo">先看看示例</button>
           </div>
           <div class="hero-facts">
-            <span>12 个相册</span><span>季节 / 人数筛选</span><span>离线分析</span><span>支持拖拽</span>
+            <span>5 类内容 · 7 种类型</span><span>季节 / 类型组合筛选</span><span>离线分析</span><span>支持拖拽</span>
           </div>
         </div>
         <div class="hero-visual" aria-hidden="true">
-          <div class="stack-card c1"><div class="stack-cover g1"></div><div class="stack-foot"><b>游戏</b><span>86</span></div></div>
+          <div class="stack-card c1"><div class="stack-cover g1"></div><div class="stack-foot"><b>人像</b><span>86</span></div></div>
           <div class="stack-card c2"><div class="stack-cover g2"></div><div class="stack-foot"><b>风景</b><span>214</span></div></div>
-          <div class="stack-card c3"><div class="stack-cover g3"></div><div class="stack-foot"><b>人物</b><span>168</span></div></div>
+          <div class="stack-card c3"><div class="stack-cover g3"></div><div class="stack-foot"><b>美食</b><span>168</span></div></div>
           <div class="stack-glow"></div>
         </div>
       </div>
@@ -176,7 +176,7 @@
       <div class="steps">
         <div class="step"><span>01</span><b>导入</b><p>拖入文件夹或手动勾选照片，可反复追加。</p></div>
         <div class="step"><span>02</span><b>识别</b><p>元数据 + 画面特征双层判断，每张都给依据和置信度。</p></div>
-        <div class="step"><span>03</span><b>归档</b><p>自动归入相册；可拖动改判，可导出清单或复制成文件夹。</p></div>
+        <div class="step"><span>03</span><b>归档</b><p>自动归入分类；可拖动/手动改判，可导出清单或复制成文件夹。</p></div>
       </div>
 
       <div class="album-preview" id="albumPreview"></div>
@@ -222,16 +222,36 @@
               <option value="name">文件名</option>
               <option value="conf-asc">置信度：低 → 高</option>
             </select>
+            <div class="more-wrap">
+              <button class="btn ghost" id="moreBtn" aria-expanded="false">更多</button>
+              <div class="menu more-menu hidden" id="moreMenu">
+                <button class="menu-item" id="menuBurst">连拍组 <span id="menuBurstCount">0</span></button>
+                <button class="menu-item" id="menuReset">恢复自动分类</button>
+                <button class="menu-item danger" id="menuClear">清空相册</button>
+              </div>
+            </div>
           </div>
         </div>
 
-        <div class="filterbar">
-          <div class="filter-group" id="seasonChips"></div>
-          <div class="filter-sep"></div>
-          <div class="filter-group" id="peopleChips"></div>
-          <div class="filter-sep"></div>
-          <select id="yearSelect" class="mini-select" aria-label="年份"></select>
-          <div class="filter-group" id="gameChips"></div>
+        <div class="taxonomy" id="taxonomy">
+          <div class="tax-row season-row">
+            <span class="tax-label season">季节</span>
+            <div class="tax-scroll" id="seasonChips"></div>
+          </div>
+          <div class="tax-row category-row">
+            <span class="tax-label">分类</span>
+            <div class="tax-scroll" id="categoryChips"></div>
+          </div>
+          <div class="tax-row type-row">
+            <span class="tax-label">类型</span>
+            <div class="tax-scroll" id="typeChips"></div>
+          </div>
+        </div>
+
+        <div class="hidden" aria-hidden="true">
+          <div id="peopleChips"></div>
+          <select id="yearSelect"></select>
+          <div id="gameChips"></div>
         </div>
 
         <div id="grid" class="grid"></div>
@@ -263,8 +283,17 @@
         <div class="bar"><i id="lbConfBar"></i></div>
         <span id="lbConf"></span>
       </div>
-      <label class="lb-field">归入相册
+      <label class="lb-field">内容分类
         <select id="lbAlbum"></select>
+      </label>
+      <label class="lb-field">子分类
+        <select id="lbSub"></select>
+      </label>
+      <label class="lb-field">类型
+        <select id="lbType"></select>
+      </label>
+      <label class="lb-field">类型子类
+        <select id="lbTypeSub"></select>
       </label>
       <div class="lb-block">
         <h4>判断依据</h4>
@@ -278,7 +307,7 @@
 <div id="selectionBar" class="selection-bar hidden">
   <b id="selCount">已选 0 张</b>
   <button class="btn subtle" id="selAll">全选</button>
-  <select id="selAlbum" class="mini-select" aria-label="移动到相册"></select>
+  <select id="selAlbum" class="mini-select" aria-label="移动到分类"></select>
   <button class="btn primary" id="selMove">移动</button>
   <button class="btn subtle danger" id="selDelete">删除</button>
   <button class="btn subtle" id="selCancel">取消</button>

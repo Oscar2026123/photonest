@@ -2,6 +2,8 @@
  * library.js — 把照片存进浏览器 IndexedDB。
  * 按用户隔离；每条记录同时保存原图 Blob、缩略图 Blob 和分析结果。
  */
+import { ensureTaxonomy } from './taxonomy.js';
+
 const DB_NAME = 'photonest-library';
 const DB_VERSION = 1;
 const STORE = 'photos';
@@ -53,6 +55,14 @@ export async function savePhoto(userId, photo) {
     height: photo.height,
     albumId: photo.albumId,
     autoAlbumId: photo.autoAlbumId || photo.albumId,
+    category: photo.category || 'other',
+    subcategory: photo.subcategory || null,
+    type: photo.type || 'other',
+    typeSub: photo.typeSub || null,
+    autoCategory: photo.autoCategory || photo.category || 'other',
+    autoSubcategory: photo.autoSubcategory || null,
+    autoType: photo.autoType || photo.type || 'other',
+    autoTypeSub: photo.autoTypeSub || null,
     manual: !!photo.manual,
     confidence: photo.confidence,
     reasons: photo.reasons || [],
@@ -128,7 +138,7 @@ export function recordToPhoto(record) {
     type: (blob && blob.type) || 'application/octet-stream',
     lastModified: record.date || Date.now(),
   });
-  return {
+  return ensureTaxonomy({
     ...rest,
     id: `p${Math.random().toString(36).slice(2, 9)}`,
     file,
@@ -145,5 +155,5 @@ export function recordToPhoto(record) {
     reasons: record.reasons || [],
     scores: record.scores || {},
     features: record.features || null,
-  };
+  });
 }

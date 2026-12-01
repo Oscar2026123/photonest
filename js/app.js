@@ -5,6 +5,11 @@ import {
   ALBUMS, ALBUM_MAP, SEASONS, PEOPLE, seasonOf, peopleOf, confidenceLabel,
 } from './classify.js';
 import {
+  CATEGORIES, CATEGORY_MAP, TYPES, TYPE_MAP, subsFor, typeSubsFor,
+  categoryName, typeName, subName, typeSubName, categoryHash, categoryFromHash,
+  applyAutoTaxonomy, applyOverride, ensureTaxonomy, taxonomyTags,
+} from './taxonomy.js';
+import {
   readMeta, decodeImage, analyzeBitmap, makeThumb, videoPoster,
   isSupportedFile, markBursts,
 } from './pipeline.js';
@@ -52,6 +57,15 @@ const lbTags = $('#lbTags');
 const lbConfBar = $('#lbConfBar');
 const lbConf = $('#lbConf');
 const lbAlbum = $('#lbAlbum');
+const lbSub = $('#lbSub');
+const lbType = $('#lbType');
+const lbTypeSub = $('#lbTypeSub');
+const categoryChips = $('#categoryChips');
+const typeChips = $('#typeChips');
+const moreBtn = $('#moreBtn');
+const moreMenu = $('#moreMenu');
+const menuBurst = $('#menuBurst');
+const menuBurstCount = $('#menuBurstCount');
 const lbReasons = $('#lbReasons');
 const lbMeta = $('#lbMeta');
 const lbPrev = $('#lbPrev');
@@ -123,6 +137,11 @@ function saveOverrides() {
 const state = {
   photos: [],
   album: 'all',
+  category: 'all',
+  subcategory: 'all',
+  type: 'all',
+  typeSub: 'all',
+  burstOnly: false,
   query: '',
   sort: 'date-desc',
   filters: { season: 'all', people: 'all', year: 'all', game: 'all' },
@@ -178,7 +197,18 @@ function monthLabel(ms) {
   return `${d.getFullYear()} 年 ${d.getMonth() + 1} 月`;
 }
 function usedAlbumCount() {
-  return new Set(state.photos.filter((p) => p.albumId !== 'other').map((p) => p.albumId)).size;
+  return new Set(state.photos.filter((p) => p.category && p.category !== 'other').map((p) => p.category)).size;
+}
+
+function filterSummary() {
+  const bits = [];
+  if (state.category !== 'all') bits.push(categoryName(state.category));
+  if (state.subcategory !== 'all') bits.push(subName(state.category, state.subcategory));
+  if (state.type !== 'all') bits.push(typeName(state.type));
+  if (state.typeSub !== 'all') bits.push(typeSubName(state.type, state.typeSub));
+  if (state.filters.season !== 'all' && SEASON_MAP[state.filters.season]) bits.push(SEASON_MAP[state.filters.season].name);
+  if (state.burstOnly) bits.push('连拍');
+  return bits.filter(Boolean);
 }
 
 /* ---------------- 进度 ---------------- */
@@ -230,6 +260,14 @@ async function buildPhoto(file) {
     people: 'none',
     albumId: 'other',
     autoAlbumId: 'other',
+    category: 'other',
+    subcategory: null,
+    type: 'other',
+    typeSub: null,
+    autoCategory: 'other',
+    autoSubcategory: null,
+    autoType: 'other',
+    autoTypeSub: null,
     confidence: 0,
     reasons: [],
     scores: {},
@@ -262,6 +300,7 @@ async function buildPhoto(file) {
       photo.reasons = ['浏览器无法解码该格式（HEIC / RAW 需先转成 JPG）'];
       photo.confidence = 0.2;
       photo.season = seasonOf(photo.date);
+      applyAutoTaxonomy(photo);
       return finalize(photo);
     }
     try {
@@ -301,15 +340,14 @@ async function buildPhoto(file) {
   if (photo.exif && photo.exif.date) photo.date = photo.exif.date.getTime();
   photo.season = seasonOf(photo.date);
   photo.people = peopleOf(photo.faceCount);
+  applyAutoTaxonomy(photo);
   return finalize(photo);
 }
 
 function finalize(photo) {
   const ov = overrides[photo.key];
-  if (ov && ALBUM_MAP[ov]) {
-    photo.albumId = ov;
-    photo.manual = true;
-  }
+  if (ov) applyOverride(photo, ov);
+  photo.manual = !!ov;
   return photo;
 }
 
@@ -441,7 +479,7 @@ async function addFiles(inputFiles) {
   if (wasCancelled) {
     toast(`已停止，保留已识别的 ${state.photos.length} 张`);
   } else {
-    let msg = `识别完成 ${state.photos.length} 张 · ${usedAlbumCount()} 个相册 · ${secs} 秒`;
+    let msg = `识别完成 ${state.photos.length} 张 · ${usedAlbumCount()} 个分类 · ${secs} 秒`;
     if (savedNow > 0) msg += ` · 已保存 ${savedNow} 张到本机`;
     else if (state.saveDisabled) msg += ' · 本机空间不足，未保存';
     else if (!state.user) msg += ' · 访客模式未保存';
@@ -509,19 +547,20 @@ window.addEventListener('drop', async (e) => {
 
 /* ---------------- 渲染 ---------------- */
 function cardElement(p, index) {
-  const album = ALBUM_MAP[p.albumId] || ALBUM_MAP.other;
+  const cat = CATEGORY_MAP[p.category] || CATEGORY_MAP.other;
   const el = document.createElement('article');
   el.className = `card${state.selecting ? ' selecting' : ''}${state.selected.has(p.id) ? ' selected' : ''}`;
   el.draggable = !state.selecting;
   el.tabIndex = 0;
   el.dataset.id = p.id;
-  el.style.setProperty('--c', album.color);
+  el.style.setProperty('--c', cat.color);
 
   const conf = Math.round((p.confidence || 0) * 100);
   const confClass = p.confidence >= 0.72 ? 'high' : p.confidence >= 0.5 ? 'mid' : 'low';
-  const label = p.gameTitle || album.name;
-  const bits = [fmtShort(p.date)];
-  if (p.people !== 'none' && PEOPLE_MAP[p.people]) bits.push(PEOPLE_MAP[p.people].name);
+  const sub = p.subcategory ? subName(p.category, p.subcategory) : '';
+  const label = sub ? `${cat.name} · ${sub}` : cat.name;
+  const typeLabel = typeName(p.type) + (p.typeSub ? ` · ${typeSubName(p.type, p.typeSub)}` : '');
+  const bits = [fmtShort(p.date), typeLabel];
   if (p.season && SEASON_MAP[p.season]) bits.push(SEASON_MAP[p.season].name);
   if (p.burst) bits.push('连拍');
   if (p.manual) bits.push('手动');
@@ -533,7 +572,7 @@ function cardElement(p, index) {
   el.innerHTML = `
     <div class="thumb">
       ${media}
-      <span class="badge" style="--c:${album.color}"><i></i>${esc(label)}</span>
+      <span class="badge" style="--c:${cat.color}"><i></i>${esc(label)}</span>
       <span class="conf ${confClass}" title="自动识别置信度 ${conf}%">${conf}</span>
       ${p.error ? `<span class="warn-dot" title="${esc(p.error)}">!</span>` : ''}
       ${state.selecting ? `<span class="pick ${state.selected.has(p.id) ? 'on' : ''}"></span>` : ''}
@@ -559,8 +598,11 @@ function getVisiblePhotos() {
   const q = state.query.trim().toLowerCase();
   let list = state.photos.slice();
 
-  if (state.album === 'burst') list = list.filter((p) => p.burst);
-  else if (state.album !== 'all') list = list.filter((p) => p.albumId === state.album);
+  if (state.burstOnly) list = list.filter((p) => p.burst);
+  if (state.category !== 'all') list = list.filter((p) => p.category === state.category);
+  if (state.subcategory !== 'all') list = list.filter((p) => p.subcategory === state.subcategory);
+  if (state.type !== 'all') list = list.filter((p) => p.type === state.type);
+  if (state.typeSub !== 'all') list = list.filter((p) => p.typeSub === state.typeSub);
 
   if (f.season !== 'all') list = list.filter((p) => p.season === f.season);
   if (f.people !== 'all') list = list.filter((p) => p.people === f.people);
@@ -569,8 +611,10 @@ function getVisiblePhotos() {
 
   if (q) {
     list = list.filter((p) => {
-      const album = ALBUM_MAP[p.albumId];
-      return [p.name, p.path, p.gameTitle, p.contentTag, album ? album.name : '', fmtDate(p.date)]
+      const cat = CATEGORY_MAP[p.category];
+      return [p.name, p.path, p.gameTitle, p.contentTag,
+        cat ? cat.name : '', p.subcategory ? subName(p.category, p.subcategory) : '',
+        typeName(p.type), p.typeSub ? typeSubName(p.type, p.typeSub) : '', fmtDate(p.date)]
         .some((v) => v && String(v).toLowerCase().includes(q));
     });
   }
@@ -586,7 +630,9 @@ function getVisiblePhotos() {
 
 function hasExtraFilters() {
   const f = state.filters;
-  return f.season !== 'all' || f.people !== 'all' || f.year !== 'all' || f.game !== 'all';
+  return f.season !== 'all' || f.people !== 'all' || f.year !== 'all' || f.game !== 'all'
+    || state.category !== 'all' || state.subcategory !== 'all'
+    || state.type !== 'all' || state.typeSub !== 'all' || state.burstOnly;
 }
 
 function renderGrid() {
@@ -605,7 +651,7 @@ function renderGrid() {
   emptyView.classList.add('hidden');
 
   const frag = document.createDocumentFragment();
-  const groupByMonth = state.album === 'all' && !state.query && !hasExtraFilters() && state.sort.startsWith('date') && state.photos.length >= 28;
+  const groupByMonth = state.category === 'all' && state.type === 'all' && !state.query && !hasExtraFilters() && state.sort.startsWith('date') && state.photos.length >= 28;
 
   if (groupByMonth) {
     const counts = new Map();
@@ -632,19 +678,20 @@ function renderGrid() {
 
 function updateViewHead(count) {
   const total = state.photos.length;
-  if (state.album === 'all') {
+  const cat = state.category === 'all' ? null : (CATEGORY_MAP[state.category] || CATEGORY_MAP.other);
+  const bits = filterSummary();
+  if (!cat) {
     viewTitle.textContent = '全部照片';
     viewSub.textContent = count === total
-      ? `共 ${total} 张 · 自动归入 ${usedAlbumCount()} 个相册`
-      : `筛选出 ${count} 张 / 共 ${total} 张`;
-  } else if (state.album === 'burst') {
-    viewTitle.textContent = '连拍组';
-    viewSub.textContent = `${count} 张连拍 · 同前缀、序号连续、间隔 ≤10 秒`;
+      ? `共 ${total} 张 · ${usedAlbumCount()} 个内容分类`
+      : `筛选出 ${count} 张 / 共 ${total} 张${bits.length ? ` · ${bits.join(' · ')}` : ''}`;
   } else {
-    const album = ALBUM_MAP[state.album];
-    viewTitle.textContent = album ? album.name : '相册';
-    viewSub.textContent = `${album ? album.desc : ''} · ${count} 张`;
+    viewTitle.textContent = cat.name;
+    const detail = bits.filter((b) => b !== cat.name);
+    viewSub.textContent = `${cat.desc} · ${count} 张${detail.length ? ` · ${detail.join(' · ')}` : ''}`;
   }
+  if (menuBurstCount) menuBurstCount.textContent = String(state.photos.filter((p) => p.burst).length);
+  if (menuBurst) menuBurst.classList.toggle('active', state.burstOnly);
 }
 
 function setSelecting(on) {
@@ -697,20 +744,21 @@ function endSelecting() {
 }
 
 async function moveSelected() {
-  const albumId = selAlbum.value;
+  const category = selAlbum.value;
   const ids = [...state.selected];
-  if (!ids.length || !albumId) return;
+  if (!ids.length || !category) return;
   const list = ids.map((id) => state.photos.find((p) => p.id === id)).filter(Boolean);
   for (const p of list) {
-    p.albumId = albumId;
+    p.category = category;
+    p.subcategory = null;
     p.manual = true;
-    overrides[p.key] = albumId;
+    overrides[p.key] = { category, subcategory: null, type: p.type, typeSub: p.typeSub };
     if (state.user && p.saved) persistPhoto(p, { count: false });
   }
   saveOverrides();
   endSelecting();
   renderAll();
-  toast(`已把 ${list.length} 张移到「${ALBUM_MAP[albumId].name}」`);
+  toast(`已把 ${list.length} 张移到「${categoryName(category)}」`);
 }
 
 async function deleteSelected() {
@@ -764,7 +812,7 @@ function renderSidebar() {
   const counts = countsByAlbum();
   countAll.textContent = state.photos.length;
   countBurst.textContent = state.photos.filter((p) => p.burst).length;
-  statLine.textContent = `${state.photos.length} 张 · ${fmtSize(state.photos.reduce((s, p) => s + p.size, 0))} · ${usedAlbumCount()} 个相册${state.user ? ` · 已保存 ${state.savedCount} 张` : ' · 访客未保存'}`;
+  statLine.textContent = `${state.photos.length} 张 · ${fmtSize(state.photos.reduce((s, p) => s + p.size, 0))} · ${usedAlbumCount()} 个分类${state.user ? ` · 已保存 ${state.savedCount} 张` : ' · 访客未保存'}`;
 
   $$('.nav-item[data-view="all"], .nav-item[data-view="burst"]').forEach((el) => {
     el.classList.toggle('active', state.album === el.dataset.view);
@@ -787,47 +835,90 @@ function renderSidebar() {
   albumNav.innerHTML = rows.join('');
 }
 
-function renderFilters() {
-  const seasonCount = (id) => state.photos.filter((p) => p.season === id).length;
-  const total = state.photos.length;
+function countPhotos({ category = 'all', sub = 'all', type = 'all', typeSub = 'all', season = 'all' } = {}) {
+  return state.photos.filter((p) => {
+    if (category !== 'all' && p.category !== category) return false;
+    if (sub !== 'all' && p.subcategory !== sub) return false;
+    if (type !== 'all' && p.type !== type) return false;
+    if (typeSub !== 'all' && p.typeSub !== typeSub) return false;
+    if (season !== 'all' && p.season !== season) return false;
+    return true;
+  }).length;
+}
 
+function renderSeasonChips() {
+  const base = { category: state.category, sub: state.subcategory, type: state.type, typeSub: state.typeSub };
+  const allCount = countPhotos(base);
   seasonChips.innerHTML = [
-    `<button class="chip ${state.filters.season === 'all' ? 'active' : ''}" data-season="all">全部季节</button>`,
-    ...SEASONS.map((s) => `<button class="chip ${state.filters.season === s.id ? 'active' : ''}" data-season="${s.id}">${s.name}<i>${seasonCount(s.id)}</i></button>`),
+    `<button class="chip ${state.filters.season === 'all' ? 'active season-active' : ''}" data-season="all">全部<i>${allCount}</i></button>`,
+    ...SEASONS.map((s) => {
+      const n = countPhotos({ ...base, season: s.id });
+      return `<button class="chip ${state.filters.season === s.id ? 'active season-active' : ''}" data-season="${s.id}">${s.name}<i>${n}</i></button>`;
+    }),
   ].join('');
+}
 
-  const peopleCount = (id) => state.photos.filter((p) => p.people === id).length;
-  peopleChips.innerHTML = [
-    `<button class="chip ${state.filters.people === 'all' ? 'active' : ''}" data-people="all">全部人数</button>`,
-    ...PEOPLE.map((p) => `<button class="chip ${state.filters.people === p.id ? 'active' : ''}" data-people="${p.id}">${p.name}<i>${peopleCount(p.id)}</i></button>`),
-  ].join('');
+function scrollActiveRow(container, selector) {
+  if (!container) return;
+  const el = container.querySelector(selector);
+  const left = el ? Math.max(0, el.offsetLeft - 8) : 0;
+  requestAnimationFrame(() => {
+    container.scrollTo({ left, behavior: 'smooth' });
+  });
+}
 
-  const years = [...new Set(state.photos.map((p) => new Date(p.date).getFullYear()))].sort((a, b) => b - a);
-  if (state.filters.year !== 'all' && !years.some((y) => String(y) === String(state.filters.year))) {
-    state.filters.year = 'all';
+function renderCategoryChips() {
+  const base = { type: state.type, typeSub: state.typeSub, season: state.filters.season };
+  let html = `<button class="chip cat ${state.category === 'all' ? 'active' : ''}" data-category="all">全部<i>${countPhotos(base)}</i></button>`;
+  for (const c of CATEGORIES) {
+    const active = state.category === c.id;
+    const n = countPhotos({ ...base, category: c.id });
+    html += `<button class="chip cat ${active ? 'active' : ''}" data-category="${c.id}">${esc(c.name)}<i>${n}</i></button>`;
+    if (active && c.subs.length) {
+      html += `<span class="sub-mark">↳</span>`;
+      const allSubN = countPhotos({ ...base, category: c.id });
+      html += `<button class="chip sub-chip ${state.subcategory === 'all' ? 'active' : ''}" data-category="${c.id}" data-sub="all">全部<i>${allSubN}</i></button>`;
+      for (const s of c.subs) {
+        const sn = countPhotos({ ...base, category: c.id, sub: s.id });
+        html += `<button class="chip sub-chip ${state.subcategory === s.id ? 'active' : ''}" data-category="${c.id}" data-sub="${s.id}">${esc(s.name)}<i>${sn}</i></button>`;
+      }
+      html += `<span class="tax-sep"></span>`;
+    }
   }
-  yearSelect.innerHTML = `<option value="all">全部年份</option>` +
-    years.map((y) => `<option value="${y}">${y} 年</option>`).join('');
-  yearSelect.value = state.filters.year;
+  categoryChips.innerHTML = html;
+  scrollActiveRow(categoryChips, '.chip.cat.active');
+}
 
-  const titles = new Map();
-  for (const p of state.photos) {
-    if (!p.gameTitle) continue;
-    titles.set(p.gameTitle, (titles.get(p.gameTitle) || 0) + 1);
+function renderTypeChips() {
+  const base = { category: state.category, sub: state.subcategory, season: state.filters.season };
+  let html = `<button class="chip ${state.type === 'all' ? 'active' : ''}" data-type="all">全部<i>${countPhotos(base)}</i></button>`;
+  for (const t of TYPES) {
+    const active = state.type === t.id;
+    const n = countPhotos({ ...base, type: t.id });
+    html += `<button class="chip ${t.id === 'ai' ? 'ai' : ''} ${active ? 'active' : ''}" data-type="${t.id}">${esc(t.name)}<i>${n}</i></button>`;
+    if (active && t.subs.length) {
+      html += `<span class="sub-mark">↳</span>`;
+      const allSubN = countPhotos({ ...base, type: t.id });
+      html += `<button class="chip sub-chip ${state.typeSub === 'all' ? 'active' : ''}" data-type="${t.id}" data-type-sub="all">全部<i>${allSubN}</i></button>`;
+      for (const s of t.subs) {
+        const sn = countPhotos({ ...base, type: t.id, typeSub: s.id });
+        html += `<button class="chip sub-chip ${state.typeSub === s.id ? 'active' : ''}" data-type="${t.id}" data-type-sub="${s.id}">${esc(s.name)}<i>${sn}</i></button>`;
+      }
+      html += `<span class="tax-sep"></span>`;
+    }
   }
-  const sorted = [...titles.entries()].sort((a, b) => b[1] - a[1]);
-  if (!titles.size) {
-    gameChips.innerHTML = '';
-    state.filters.game = 'all';
-  } else {
-    if (state.filters.game !== 'all' && !titles.has(state.filters.game)) state.filters.game = 'all';
-    gameChips.innerHTML = `<span class="filter-label">游戏</span>` +
-      [`<button class="chip sm ${state.filters.game === 'all' ? 'active' : ''}" data-game="all">全部</button>`]
-        .concat(sorted.map(([title, n]) => `<button class="chip sm ${state.filters.game === title ? 'active' : ''}" data-game="${esc(title)}">${esc(title)}<i>${n}</i></button>`))
-        .join('');
-  }
+  typeChips.innerHTML = html;
+  scrollActiveRow(typeChips, '.chip.active[data-type]');
+}
 
-  if (!total) seasonChips.innerHTML = '';
+function renderTaxonomy() {
+  renderSeasonChips();
+  renderCategoryChips();
+  renderTypeChips();
+}
+
+function renderFilters() {
+  renderTaxonomy();
 }
 
 function renderAll() {
@@ -864,6 +955,8 @@ function metaRows(p) {
   push('拍摄时间', fmtDateTime(p.date));
   if (p.width) push('尺寸', `${p.width} × ${p.height}`);
   push('文件大小', fmtSize(p.size));
+  push('分类', `${categoryName(p.category)}${p.subcategory ? ` · ${subName(p.category, p.subcategory)}` : ''}`);
+  push('类型', `${typeName(p.type)}${p.typeSub ? ` · ${typeSubName(p.type, p.typeSub)}` : ''}`);
   if (p.exif) {
     push('相机', [p.exif.make, p.exif.model].filter(Boolean).join(' '));
     push('镜头', p.exif.lens);
@@ -882,15 +975,13 @@ function renderLightbox() {
   const p = currentPhoto();
   if (!p) { closeLightbox(); return; }
 
-  const album = ALBUM_MAP[p.albumId] || ALBUM_MAP.other;
+  const cat = CATEGORY_MAP[p.category] || CATEGORY_MAP.other;
   lbName.textContent = p.name;
   lbPath.textContent = p.path;
 
-  const tags = [`<span class="tag" style="--c:${album.color}">${esc(album.name)}</span>`];
+  const tags = taxonomyTags(p).map((t) => `<span class="tag" style="--c:${t.color}">${esc(t.name)}</span>`);
   if (p.gameTitle) tags.push(`<span class="tag" style="--c:#8b5cf6">${esc(p.gameTitle)}</span>`);
   if (p.season && SEASON_MAP[p.season]) tags.push(`<span class="tag" style="--c:${SEASON_MAP[p.season].color}">${SEASON_MAP[p.season].name}</span>`);
-  if (p.people !== 'none' && PEOPLE_MAP[p.people]) tags.push(`<span class="tag" style="--c:#94a3b8">${PEOPLE_MAP[p.people].name}</span>`);
-  if (p.contentTag) tags.push(`<span class="tag" style="--c:#94a3b8">${esc(p.contentTag)}</span>`);
   if (p.burst) tags.push(`<span class="tag" style="--c:#94a3b8">连拍</span>`);
   if (p.manual) tags.push(`<span class="tag" style="--c:#ffb020">手动改判</span>`);
   if (p.animated) tags.push(`<span class="tag" style="--c:#c084fc">动图${p.frames ? ` ${p.frames} 帧` : ''}</span>`);
@@ -898,9 +989,19 @@ function renderLightbox() {
 
   const conf = Math.round((p.confidence || 0) * 100);
   lbConfBar.style.width = `${conf}%`;
-  lbConfBar.style.background = album.color;
+  lbConfBar.style.background = cat.color;
   lbConf.textContent = `置信度 ${conf}% · ${confidenceLabel(p.confidence || 0)}`;
-  lbAlbum.value = p.albumId;
+
+  lbAlbum.value = p.category;
+  lbSub.innerHTML = `<option value="all">全部子类</option>` +
+    subsFor(p.category).map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join('');
+  lbSub.value = p.subcategory || 'all';
+  lbSub.disabled = !subsFor(p.category).length;
+  lbType.value = p.type;
+  lbTypeSub.innerHTML = `<option value="all">全部子类</option>` +
+    typeSubsFor(p.type).map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join('');
+  lbTypeSub.value = p.typeSub || 'all';
+  lbTypeSub.disabled = !typeSubsFor(p.type).length;
 
   lbReasons.innerHTML = (p.reasons || []).length
     ? p.reasons.map((r) => `<span class="reason">${esc(r)}</span>`).join('')
@@ -955,20 +1056,53 @@ function goLightbox(delta) {
 }
 
 /* ---------------- 改判 ---------------- */
-function assign(photoId, albumId, manual = true) {
+function assignTaxonomy(photoId, fields = {}, manual = true) {
   const p = state.photos.find((x) => x.id === photoId);
-  if (!p || !ALBUM_MAP[albumId]) return;
-  if (p.albumId === albumId && p.manual === manual) return;
-  p.albumId = albumId;
+  if (!p) return;
+  const next = {
+    category: fields.category !== undefined ? fields.category : p.category,
+    subcategory: fields.subcategory !== undefined ? fields.subcategory : p.subcategory,
+    type: fields.type !== undefined ? fields.type : p.type,
+    typeSub: fields.typeSub !== undefined ? fields.typeSub : p.typeSub,
+  };
+  if (!CATEGORY_MAP[next.category]) next.category = 'other';
+  if (!TYPE_MAP[next.type]) next.type = 'other';
+  if (next.subcategory && !subsFor(next.category).some((s) => s.id === next.subcategory)) next.subcategory = null;
+  if (next.typeSub && !typeSubsFor(next.type).some((s) => s.id === next.typeSub)) next.typeSub = null;
+  if (p.category === next.category && p.subcategory === next.subcategory
+    && p.type === next.type && p.typeSub === next.typeSub && p.manual === manual) return;
+
+  p.category = next.category;
+  p.subcategory = next.subcategory;
+  p.type = next.type;
+  p.typeSub = next.typeSub;
   p.manual = manual;
-  if (manual) overrides[p.key] = albumId;
-  else delete overrides[p.key];
+  if (manual) {
+    overrides[p.key] = {
+      category: p.category,
+      subcategory: p.subcategory,
+      type: p.type,
+      typeSub: p.typeSub,
+    };
+  } else {
+    delete overrides[p.key];
+  }
   saveOverrides();
   if (state.user && p.saved) persistPhoto(p, { count: false });
-  renderSidebar();
+  renderTaxonomy();
   renderGrid();
   if (state.lightboxId === photoId) renderLightbox();
-  toast(`已归入「${ALBUM_MAP[albumId].name}」${manual ? '，并记住这次修改' : ''}`);
+  const sub = p.subcategory ? ` · ${subName(p.category, p.subcategory)}` : '';
+  toast(`已归入「${categoryName(p.category)}${sub}」${manual ? '，并记住这次修改' : ''}`);
+}
+
+/* 兼容旧的调用：只改内容分类 */
+function assign(photoId, albumId, manual = true) {
+  const cat = albumId === 'portrait' ? 'people'
+    : albumId === 'food' ? 'food'
+      : ['landscape', 'night', 'panorama'].includes(albumId) ? 'landscape'
+        : albumId === 'architecture' || albumId === 'nature' ? albumId : 'other';
+  assignTaxonomy(photoId, { category: cat, subcategory: null }, manual);
 }
 
 /* ---------------- 导出 ---------------- */
@@ -980,10 +1114,10 @@ async function exportZip() {
   const usedByAlbum = new Map();
 
   for (const p of state.photos) {
-    const albumName = (ALBUM_MAP[p.albumId] || ALBUM_MAP.other).name;
-    if (!usedByAlbum.has(albumName)) usedByAlbum.set(albumName, new Set());
-    const name = uniqueFileName(safeFileName(p.name), usedByAlbum.get(albumName));
-    entries.push({ path: `${root}/${albumName}/${name}`, file: p.file });
+    const catName = categoryName(p.category);
+    if (!usedByAlbum.has(catName)) usedByAlbum.set(catName, new Set());
+    const name = uniqueFileName(safeFileName(p.name), usedByAlbum.get(catName));
+    entries.push({ path: `${root}/${catName}/${name}`, file: p.file });
   }
 
   const totalBytes = state.photos.reduce((s, p) => s + p.size, 0);
@@ -1042,8 +1176,9 @@ async function organizeToFolder() {
 
   const groups = new Map();
   for (const p of state.photos) {
-    if (!groups.has(p.albumId)) groups.set(p.albumId, []);
-    groups.get(p.albumId).push(p);
+    const key = p.category || 'other';
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(p);
   }
 
   const total = state.photos.length;
@@ -1052,9 +1187,9 @@ async function organizeToFolder() {
   state.cancel = false;
 
   try {
-    for (const [albumId, list] of groups) {
-      const albumName = (ALBUM_MAP[albumId] || ALBUM_MAP.other).name;
-      const folder = await dir.getDirectoryHandle(albumName, { create: true });
+    for (const [categoryId, list] of groups) {
+      const folderName = categoryName(categoryId);
+      const folder = await dir.getDirectoryHandle(folderName, { create: true });
       const used = new Set();
       for (const p of list) {
         if (state.cancel) throw new Error('__cancel__');
@@ -1064,10 +1199,10 @@ async function organizeToFolder() {
         await writable.write(p.file);
         await writable.close();
         done++;
-        updateProgress(done, total, `${albumName}/${name}`);
+        updateProgress(done, total, `${folderName}/${name}`);
       }
     }
-    toast(`已复制到「${dir.name}」下的相册文件夹，原文件未改动`, 5000);
+    toast(`已复制到「${dir.name}」下的分类文件夹，原文件未改动`, 5000);
   } catch (e) {
     if (e.message !== '__cancel__') {
       console.error(e);
@@ -1152,6 +1287,12 @@ async function enterApp(user) {
   state.savedCount = 0;
   state.lightboxId = null;
   state.album = 'all';
+  state.category = categoryFromHash();
+  state.subcategory = 'all';
+  state.type = 'all';
+  state.typeSub = 'all';
+  state.burstOnly = false;
+  state.filters.season = 'all';
   state.viewIds = [];
   endSelecting();
 
@@ -1185,6 +1326,12 @@ function enterGuest() {
     state.savedCount = 0;
     overrides = {};
     state.lightboxId = null;
+    state.category = categoryFromHash();
+    state.subcategory = 'all';
+    state.type = 'all';
+    state.typeSub = 'all';
+    state.burstOnly = false;
+    state.filters.season = 'all';
     endSelecting();
   }
   authScreen.classList.add('hidden');
@@ -1349,8 +1496,8 @@ function bindEvents() {
     $$('.card.dragging').forEach((el) => el.classList.remove('dragging'));
   });
 
-  selAlbum.innerHTML = '<option value="">选择目标相册…</option>' +
-    ALBUMS.filter((a) => a.id !== 'other').map((a) => `<option value="${a.id}">${a.name}</option>`).join('');
+  selAlbum.innerHTML = '<option value="">移到分类…</option>' +
+    CATEGORIES.map((c) => `<option value="${c.id}">${c.name}</option>`).join('');
   selectBtn.addEventListener('click', () => setSelecting(!state.selecting));
   selCancel.addEventListener('click', () => setSelecting(false));
   selAll.addEventListener('click', selectAllVisible);
@@ -1409,7 +1556,78 @@ function bindEvents() {
     const chip = e.target.closest('[data-season]');
     if (!chip) return;
     state.filters.season = chip.dataset.season;
-    renderFilters();
+    renderTaxonomy();
+    renderGrid();
+  });
+
+  categoryChips.addEventListener('click', (e) => {
+    const sub = e.target.closest('[data-sub]');
+    if (sub) {
+      state.category = sub.dataset.category;
+      state.subcategory = sub.dataset.sub;
+      renderTaxonomy();
+      renderGrid();
+      return;
+    }
+    const chip = e.target.closest('[data-category]');
+    if (!chip) return;
+    switchCategory(chip.dataset.category);
+  });
+
+  categoryChips.addEventListener('dragover', (e) => {
+    const chip = e.target.closest('[data-category]');
+    if (!chip || chip.dataset.category === 'all') return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    chip.classList.add('drop-target');
+  });
+  categoryChips.addEventListener('dragleave', (e) => {
+    const chip = e.target.closest('[data-category]');
+    if (chip) chip.classList.remove('drop-target');
+  });
+  categoryChips.addEventListener('drop', (e) => {
+    const chip = e.target.closest('[data-category]');
+    if (!chip || chip.dataset.category === 'all') return;
+    e.preventDefault();
+    chip.classList.remove('drop-target');
+    const id = e.dataTransfer.getData('text/plain');
+    if (id) assignTaxonomy(id, { category: chip.dataset.category, subcategory: null }, true);
+  });
+
+  typeChips.addEventListener('dragover', (e) => {
+    const chip = e.target.closest('[data-type]');
+    if (!chip || chip.dataset.type === 'all') return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    chip.classList.add('drop-target');
+  });
+  typeChips.addEventListener('dragleave', (e) => {
+    const chip = e.target.closest('[data-type]');
+    if (chip) chip.classList.remove('drop-target');
+  });
+  typeChips.addEventListener('drop', (e) => {
+    const chip = e.target.closest('[data-type]');
+    if (!chip || chip.dataset.type === 'all') return;
+    e.preventDefault();
+    chip.classList.remove('drop-target');
+    const id = e.dataTransfer.getData('text/plain');
+    if (id) assignTaxonomy(id, { type: chip.dataset.type, typeSub: null }, true);
+  });
+
+  typeChips.addEventListener('click', (e) => {
+    const sub = e.target.closest('[data-type-sub]');
+    if (sub) {
+      state.type = sub.dataset.type;
+      state.typeSub = sub.dataset.typeSub;
+      renderTaxonomy();
+      renderGrid();
+      return;
+    }
+    const chip = e.target.closest('[data-type]');
+    if (!chip) return;
+    state.type = chip.dataset.type;
+    state.typeSub = 'all';
+    renderTaxonomy();
     renderGrid();
   });
   peopleChips.addEventListener('click', (e) => {
@@ -1445,12 +1663,48 @@ function bindEvents() {
     renderGrid();
   });
 
+  moreBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const open = moreMenu.classList.toggle('hidden');
+    moreBtn.setAttribute('aria-expanded', String(!open));
+  });
+  document.addEventListener('click', () => {
+    moreMenu.classList.add('hidden');
+    moreBtn.setAttribute('aria-expanded', 'false');
+  });
+  moreMenu.addEventListener('click', (e) => {
+    const item = e.target.closest('button');
+    if (!item) return;
+    e.stopPropagation();
+    if (item.id === 'menuBurst') {
+      state.burstOnly = !state.burstOnly;
+      menuBurst.classList.toggle('active', state.burstOnly);
+      renderGrid();
+      moreMenu.classList.add('hidden');
+      moreBtn.setAttribute('aria-expanded', 'false');
+      return;
+    }
+    moreMenu.classList.add('hidden');
+    moreBtn.setAttribute('aria-expanded', 'false');
+    if (item.id === 'menuReset') $('#resetBtn').click();
+    if (item.id === 'menuClear') $('#clearBtn').click();
+  });
+
   $('#clearFilters').addEventListener('click', () => {
     state.filters = { season: 'all', people: 'all', year: 'all', game: 'all' };
+    state.category = 'all';
+    state.subcategory = 'all';
+    state.type = 'all';
+    state.typeSub = 'all';
+    state.burstOnly = false;
     state.query = '';
     searchInput.value = '';
-    renderFilters();
-    renderGrid();
+    if (location.hash && location.hash !== categoryHash('all')) {
+      location.hash = categoryHash('all');
+    } else {
+      renderTaxonomy();
+      renderGrid();
+    }
   });
 
   lbClose.addEventListener('click', closeLightbox);
@@ -1460,9 +1714,20 @@ function bindEvents() {
   lbPrev.addEventListener('click', () => goLightbox(-1));
   lbNext.addEventListener('click', () => goLightbox(1));
 
-  lbAlbum.innerHTML = ALBUMS.map((a) => `<option value="${a.id}">${a.name}</option>`).join('');
+  lbAlbum.innerHTML = CATEGORIES.map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join('');
+  lbType.innerHTML = TYPES.map((t) => `<option value="${t.id}">${esc(t.name)}</option>`).join('');
+
   lbAlbum.addEventListener('change', () => {
-    if (state.lightboxId) assign(state.lightboxId, lbAlbum.value, true);
+    if (state.lightboxId) assignTaxonomy(state.lightboxId, { category: lbAlbum.value, subcategory: null }, true);
+  });
+  lbSub.addEventListener('change', () => {
+    if (state.lightboxId) assignTaxonomy(state.lightboxId, { subcategory: lbSub.value === 'all' ? null : lbSub.value }, true);
+  });
+  lbType.addEventListener('change', () => {
+    if (state.lightboxId) assignTaxonomy(state.lightboxId, { type: lbType.value, typeSub: null }, true);
+  });
+  lbTypeSub.addEventListener('change', () => {
+    if (state.lightboxId) assignTaxonomy(state.lightboxId, { typeSub: lbTypeSub.value === 'all' ? null : lbTypeSub.value }, true);
   });
 
   document.addEventListener('keydown', (e) => {
@@ -1501,9 +1766,17 @@ function bindEvents() {
 
   $('#organizeBtn').addEventListener('click', organizeToFolder);
   $('#resetBtn').addEventListener('click', () => {
-    const changed = state.photos.filter((p) => p.manual || p.albumId !== p.autoAlbumId);
-    for (const p of state.photos) { p.albumId = p.autoAlbumId; p.manual = false; }
+    const changed = state.photos.filter((p) => p.manual);
+    for (const p of state.photos) {
+      p.category = p.autoCategory || p.category || 'other';
+      p.subcategory = p.autoSubcategory || null;
+      p.type = p.autoType || p.type || 'other';
+      p.typeSub = p.autoTypeSub || null;
+      p.manual = false;
+    }
     overrides = {};
+    state.subcategory = 'all';
+    state.typeSub = 'all';
     saveOverrides();
     if (state.user) changed.forEach((p) => { if (p.saved) persistPhoto(p, { count: false }); });
     renderAll();
@@ -1541,6 +1814,15 @@ function bindEvents() {
     state.viewIds = [];
     state.lightboxId = null;
     state.saveDisabled = false;
+    state.category = 'all';
+    state.subcategory = 'all';
+    state.type = 'all';
+    state.typeSub = 'all';
+    state.burstOnly = false;
+    state.filters.season = 'all';
+    state.query = '';
+    if (searchInput) searchInput.value = '';
+    if (location.hash && location.hash !== categoryHash('all')) location.hash = categoryHash('all');
     endSelecting();
     updateAccountUI();
     renderAll();
@@ -1553,20 +1835,47 @@ function bindEvents() {
   });
 }
 
-function switchView(view) {
-  if (view === state.album) return;
+function switchCategory(id) {
+  const next = id === 'all' || CATEGORY_MAP[id] ? id : 'all';
   if (state.selecting) setSelecting(false);
-  state.album = view;
-  renderSidebar();
+  state.category = next;
+  state.subcategory = 'all';
+  state.burstOnly = false;
+  if (location.hash !== categoryHash(next)) {
+    location.hash = categoryHash(next);
+  } else {
+    renderTaxonomy();
+    renderGrid();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+}
+
+window.addEventListener('hashchange', () => {
+  state.category = categoryFromHash();
+  state.subcategory = 'all';
+  state.burstOnly = false;
+  renderTaxonomy();
   renderGrid();
   window.scrollTo({ top: 0, behavior: 'smooth' });
+});
+
+function switchView(view) {
+  if (view === 'burst') {
+    state.burstOnly = !state.burstOnly;
+    renderGrid();
+    return;
+  }
+  if (view === 'all') { switchCategory('all'); return; }
+  const cat = view === 'portrait' ? 'people' : view === 'food' ? 'food'
+    : ['landscape', 'night', 'panorama'].includes(view) ? 'landscape' : null;
+  if (cat) switchCategory(cat);
 }
 
 /* ---------------- 启动 ---------------- */
 function buildAlbumPreview() {
   const host = $('#albumPreview');
   if (!host) return;
-  host.innerHTML = ALBUMS.map((a) => `<span class="album-chip" style="--c:${a.color}"><i></i>${a.name}</span>`).join('');
+  host.innerHTML = CATEGORIES.map((c) => `<span class="album-chip" style="--c:${c.color}"><i></i>${c.name}</span>`).join('');
 }
 
 function registerServiceWorker() {
