@@ -64,6 +64,7 @@ export async function savePhoto(userId, photo) {
     autoType: photo.autoType || photo.type || 'other',
     autoTypeSub: photo.autoTypeSub || null,
     manual: !!photo.manual,
+    deletedAt: photo.deletedAt || null,
     confidence: photo.confidence,
     reasons: photo.reasons || [],
     scores: photo.scores || {},

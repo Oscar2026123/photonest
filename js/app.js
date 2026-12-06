@@ -19,6 +19,7 @@ import {
 import { formatExposure } from './metadata.js';
 import * as auth from './auth.js';
 import * as library from './library.js';
+import { TEMPLATES, templateCardHTML, openSlideshow } from './slideshow.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -33,6 +34,9 @@ const PEOPLE_MAP = Object.fromEntries(PEOPLE.map((p) => [p.id, p]));
 const welcome = $('#welcome');
 const workspace = $('#workspace');
 const grid = $('#grid');
+const timelineView = $('#timelineView');
+const layoutToggle = $('#layoutToggle');
+const taxonomy = $('#taxonomy');
 const emptyView = $('#emptyView');
 const albumNav = $('#albumNav');
 const sidebar = $('.sidebar');
@@ -66,6 +70,17 @@ const moreBtn = $('#moreBtn');
 const moreMenu = $('#moreMenu');
 const menuBurst = $('#menuBurst');
 const menuBurstCount = $('#menuBurstCount');
+const mainEl = $('main');
+const templatePage = $('#templatePage');
+const templateGrid = $('#templateGrid');
+const templateCount = $('#templateCount');
+const trashPage = $('#trashPage');
+const trashGrid = $('#trashGrid');
+const trashCount = $('#trashCount');
+const trashEmptyState = $('#trashEmptyState');
+const trashRestoreAll = $('#trashRestoreAll');
+const trashEmptyBtn = $('#trashEmpty');
+const bottomNav = $('#bottomNav');
 const lbReasons = $('#lbReasons');
 const lbMeta = $('#lbMeta');
 const lbPrev = $('#lbPrev');
@@ -136,12 +151,15 @@ function saveOverrides() {
 
 const state = {
   photos: [],
+  trash: [],
   album: 'all',
   category: 'all',
   subcategory: 'all',
   type: 'all',
   typeSub: 'all',
   burstOnly: false,
+  view: 'photos',
+  layout: 'grid',
   query: '',
   sort: 'date-desc',
   filters: { season: 'all', people: 'all', year: 'all', game: 'all' },
@@ -636,6 +654,11 @@ function hasExtraFilters() {
 }
 
 function renderGrid() {
+  if (state.layout === 'timeline') {
+    renderTimeline();
+    return;
+  }
+  timelineView?.classList.add('hidden');
   const list = getVisiblePhotos();
   state.viewIds = list.map((p) => p.id);
   grid.innerHTML = '';
@@ -676,8 +699,152 @@ function renderGrid() {
   updateViewHead(list.length);
 }
 
+/* ---------------- 时间轴 ---------------- */
+let timelineObserver = null;
+let timelineNavLock = false;
+let timelineNavTimer = null;
+
+function getTimelinePhotos() {
+  let list = state.photos.slice();
+  const q = state.query.trim().toLowerCase();
+  if (q) {
+    list = list.filter((p) => [p.name, p.path, fmtDate(p.date)].some((v) => v && String(v).toLowerCase().includes(q)));
+  }
+  const asc = state.sort === 'date-asc';
+  list.sort((a, b) => {
+    const ad = a.date || 0, bd = b.date || 0;
+    if (!ad && !bd) return 0;
+    if (!ad) return 1;
+    if (!bd) return -1;
+    return asc ? ad - bd : bd - ad;
+  });
+  return list;
+}
+
+function timelineCardHTML(p, selected) {
+  const date = p.date ? fmtShort(p.date) : '未知时间';
+  return `
+    <article class="tl-card card${state.selecting ? ' selecting' : ''}${selected ? ' selected' : ''}" data-id="${p.id}" tabindex="0">
+      <div class="tl-thumb">
+        ${p.thumbUrl ? `<img src="${p.thumbUrl}" alt="" loading="lazy" decoding="async">` : `<div class="ph"></div>`}
+        ${state.selecting ? `<span class="pick ${selected ? 'on' : ''}"></span>` : ''}
+      </div>
+      <div class="tl-cap"><b title="${esc(p.path)}">${esc(p.name)}</b><span>${esc(date)}</span></div>
+    </article>`;
+}
+
+function renderTimeline() {
+  const list = getTimelinePhotos();
+  state.viewIds = list.map((p) => p.id);
+  grid.classList.add('hidden');
+  timelineView.classList.remove('hidden');
+  updateLayoutUI();
+
+  if (!list.length) {
+    timelineView.classList.add('hidden');
+    emptyView.classList.remove('hidden');
+    updateViewHead(0);
+    return;
+  }
+  emptyView.classList.add('hidden');
+
+  const dated = list.filter((p) => p.date && Number.isFinite(p.date));
+  const undated = list.filter((p) => !p.date || !Number.isFinite(p.date));
+  const years = [];
+  const index = new Map();
+  for (const p of dated) {
+    const d = new Date(p.date);
+    const year = d.getFullYear();
+    const month = d.getMonth() + 1;
+    const key = `${year}-${month}`;
+    if (!index.has(year)) {
+      const y = { year, months: [], count: 0 };
+      index.set(year, y);
+      years.push(y);
+    }
+    const y = index.get(year);
+    let m = y.months.find((x) => x.month === month);
+    if (!m) {
+      m = { month, key, items: [] };
+      y.months.push(m);
+    }
+    m.items.push(p);
+    y.count++;
+  }
+  years.sort((a, b) => (state.sort === 'date-asc' ? a.year - b.year : b.year - a.year));
+  for (const y of years) y.months.sort((a, b) => (state.sort === 'date-asc' ? a.month - b.month : b.month - a.month));
+
+  const firstKey = years[0] && years[0].months[0] ? years[0].months[0].key : '';
+  const rail = years.map((y) => `
+    <div class="tl-year-head"><span>${y.year}</span><small>${y.count} 张</small></div>
+    <div class="tl-months">
+      ${y.months.map((m) => `<button class="tl-month-chip${m.key === firstKey ? ' active' : ''}" data-month="${m.key}">${m.month} 月 <b>${m.items.length}</b></button>`).join('')}
+    </div>`).join('');
+
+  const stream = years.map((y) => `
+    <div class="tl-year">${y.year}<span>${y.count} 张照片</span></div>
+    ${y.months.map((m) => `
+      <section class="tl-month" id="tl-${m.key}" data-month="${m.key}">
+        <div class="tl-month-head"><h3>${m.month} 月 <i>${m.items.length} 张</i></h3><span>${y.year}</span></div>
+        <div class="tl-grid">${m.items.map((p) => timelineCardHTML(p, state.selected.has(p.id))).join('')}</div>
+      </section>`).join('')}
+  `).join('');
+
+  const unknown = undated.length ? `
+    <section class="tl-month tl-unknown">
+      <div class="tl-month-head"><h3>未知时间 <i>${undated.length} 张</i></h3><span>没有拍摄/文件时间</span></div>
+      <div class="tl-grid">${undated.map((p) => timelineCardHTML(p, state.selected.has(p.id))).join('')}</div>
+    </section>` : '';
+
+  timelineView.innerHTML = `
+    <aside class="tl-rail">${rail}</aside>
+    <div class="tl-stream">${stream}${unknown}</div>`;
+  updateViewHead(list.length);
+  setupTimelineNav();
+}
+
+function setupTimelineNav() {
+  if (timelineObserver) timelineObserver.disconnect();
+  const chips = [...timelineView.querySelectorAll('.tl-month-chip')];
+  const sections = [...timelineView.querySelectorAll('.tl-month[id]')];
+  const setActive = (key) => chips.forEach((c) => c.classList.toggle('active', c.dataset.month === key));
+  chips.forEach((chip) => chip.addEventListener('click', () => {
+    const target = document.getElementById('tl-' + chip.dataset.month);
+    if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    setActive(chip.dataset.month);
+    timelineNavLock = true;
+    clearTimeout(timelineNavTimer);
+    timelineNavTimer = setTimeout(() => { timelineNavLock = false; }, 1200);
+  }));
+  if (typeof IntersectionObserver === 'function' && sections.length) {
+    timelineObserver = new IntersectionObserver((entries) => {
+      if (timelineNavLock) return;
+      const visible = entries.filter((e) => e.isIntersecting).sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
+      if (visible[0]) setActive(visible[0].target.dataset.month);
+    }, { rootMargin: '-90px 0px -65% 0px', threshold: 0 });
+    sections.forEach((s) => timelineObserver.observe(s));
+  }
+}
+
+function updateLayoutUI() {
+  const timeline = state.layout === 'timeline';
+  if (layoutToggle) {
+    $$('#layoutToggle [data-layout]').forEach((b) => b.classList.toggle('active', b.dataset.layout === state.layout));
+  }
+  if (taxonomy) taxonomy.classList.toggle('hidden', timeline);
+}
+
 function updateViewHead(count) {
   const total = state.photos.length;
+  if (state.layout === 'timeline') {
+    viewTitle.textContent = '全部照片';
+    viewSub.textContent = count === total
+      ? `共 ${total} 张 · 按时间顺序 · 不分类`
+      : `按时间顺序 · ${count} 张 / 共 ${total} 张`;
+    if (menuBurstCount) menuBurstCount.textContent = String(state.photos.filter((p) => p.burst).length);
+    if (menuBurst) menuBurst.classList.toggle('active', state.burstOnly);
+    return;
+  }
   const cat = state.category === 'all' ? null : (CATEGORY_MAP[state.category] || CATEGORY_MAP.other);
   const bits = filterSummary();
   if (!cat) {
@@ -703,6 +870,7 @@ function setSelecting(on) {
   }
   selectionBar.classList.toggle('hidden', !on);
   updateSelectionUI();
+  updateBottomNav();
   renderGrid();
 }
 
@@ -710,7 +878,8 @@ function toggleSelect(id) {
   if (!id) return;
   if (state.selected.has(id)) state.selected.delete(id);
   else state.selected.add(id);
-  const card = grid.querySelector(`.card[data-id="${id}"]`);
+  const host = state.layout === 'timeline' ? timelineView : grid;
+  const card = host.querySelector(`.card[data-id="${id}"]`);
   if (card) {
     card.classList.toggle('selected', state.selected.has(id));
     const pick = card.querySelector('.pick');
@@ -741,6 +910,7 @@ function endSelecting() {
   selectBtn.textContent = '选择';
   selectBtn.classList.remove('active');
   selectionBar.classList.add('hidden');
+  updateBottomNav();
 }
 
 async function moveSelected() {
@@ -765,32 +935,35 @@ async function deleteSelected() {
   const ids = [...state.selected];
   const list = ids.map((id) => state.photos.find((p) => p.id === id)).filter(Boolean);
   if (!list.length) return;
-  if (!confirm(`删除选中的 ${list.length} 张照片？只删除本机相册记录，原文件不受影响。`)) return;
+  if (!confirm(`把选中的 ${list.length} 张移到「最近删除」？30 天内可恢复，原文件不受影响。`)) return;
 
   if (state.user) {
     try { await state.saveChain; } catch (e) { /* ignore */ }
     for (const p of list) {
+      p.deletedAt = Date.now();
       try {
-        await library.deletePhoto(state.user.id, p.key);
+        await persistPhoto(p, { count: false });
         if (p.saved) state.savedCount = Math.max(0, state.savedCount - 1);
+        state.trash.unshift(p);
       } catch (e) {
-        console.warn('删除失败', p.name, e);
+        console.warn('移入最近删除失败', p.name, e);
       }
+    }
+  } else {
+    for (const p of list) {
+      p.deletedAt = Date.now();
+      state.trash.unshift(p);
     }
   }
 
-  for (const p of list) {
-    if (p.thumbUrl) URL.revokeObjectURL(p.thumbUrl);
-    if (p.fullUrl) URL.revokeObjectURL(p.fullUrl);
-    delete overrides[p.key];
-  }
   const remove = new Set(ids);
   state.photos = state.photos.filter((p) => !remove.has(p.id));
   saveOverrides();
   endSelecting();
   renderAll();
   updateAccountUI();
-  toast(`已删除 ${list.length} 张`);
+  if (state.view === 'trash') renderTrash();
+  toast(`已把 ${list.length} 张移到最近删除`);
 }
 
 function coverFor(albumId) {
@@ -922,6 +1095,16 @@ function renderFilters() {
 }
 
 function renderAll() {
+  if (state.view === 'templates') {
+    renderTemplates();
+    updateBottomNav();
+    return;
+  }
+  if (state.view === 'trash') {
+    renderTrash();
+    updateBottomNav();
+    return;
+  }
   const hasPhotos = state.photos.length > 0;
   welcome.classList.toggle('hidden', hasPhotos);
   workspace.classList.toggle('hidden', !hasPhotos);
@@ -929,12 +1112,192 @@ function renderAll() {
   if (!hasPhotos) {
     grid.innerHTML = '';
     state.viewIds = [];
+    updateBottomNav();
     return;
   }
 
   renderSidebar();
   renderFilters();
+  updateLayoutUI();
   renderGrid();
+  updateBottomNav();
+}
+
+/* ---------------- 模板页 / 底部导航 ---------------- */
+function templatePhotos() {
+  let list = getVisiblePhotos();
+  if (!list.length) list = state.photos.slice();
+  return list;
+}
+
+function renderTemplates() {
+  if (!templateGrid) return;
+  const photos = templatePhotos();
+  templateCount.textContent = photos.length ? `当前 ${photos.length} 张照片` : '还没有照片';
+  templateGrid.innerHTML = TEMPLATES.map((t) => templateCardHTML(t, photos)).join('');
+}
+
+function trashDaysLeft(p) {
+  const left = 30 - Math.floor((Date.now() - (p.deletedAt || Date.now())) / 86400000);
+  return Math.max(0, Math.min(30, left));
+}
+
+function trashCardHTML(p) {
+  const cat = categoryName(p.category);
+  const sub = p.subcategory ? ` · ${subName(p.category, p.subcategory)}` : '';
+  return `
+    <article class="trash-card">
+      <div class="trash-thumb">
+        ${p.thumbUrl ? `<img src="${p.thumbUrl}" alt="">` : ''}
+        <span class="trash-days">还剩 ${trashDaysLeft(p)} 天</span>
+      </div>
+      <div class="trash-meta">
+        <b title="${esc(p.path)}">${esc(p.name)}</b>
+        <small>${esc(cat + sub)} · ${fmtDate(p.deletedAt || p.date)} 删除</small>
+      </div>
+      <div class="trash-actions">
+        <button class="mini restore" data-trash-action="restore" data-photo="${p.id}">↩ 恢复</button>
+        <button class="mini delete" data-trash-action="delete" data-photo="${p.id}">彻底删除</button>
+      </div>
+    </article>`;
+}
+
+function renderTrash() {
+  if (!trashGrid) return;
+  const list = state.trash.slice().sort((a, b) => (b.deletedAt || 0) - (a.deletedAt || 0));
+  trashCount.textContent = `${list.length} 张`;
+  trashGrid.innerHTML = list.map(trashCardHTML).join('');
+  trashGrid.classList.toggle('hidden', !list.length);
+  trashEmptyState.classList.toggle('hidden', !!list.length);
+  trashRestoreAll.disabled = !list.length;
+  trashEmptyBtn.disabled = !list.length;
+  updateBottomNav();
+}
+
+async function restorePhoto(p) {
+  if (!p) return;
+  p.deletedAt = null;
+  state.trash = state.trash.filter((x) => x.id !== p.id);
+  if (!state.photos.some((x) => x.id === p.id)) state.photos.unshift(p);
+  if (state.user && p.saved) {
+    await persistPhoto(p, { count: true });
+  }
+  renderTrash();
+  if (state.view === 'photos') renderAll();
+  updateAccountUI();
+  toast('已恢复到原分类');
+}
+
+async function deleteForever(p) {
+  if (!p) return;
+  if (!confirm(`彻底删除「${p.name}」？无法恢复。`)) return;
+  if (state.user && p.saved) {
+    try { await state.saveChain; } catch (e) { /* ignore */ }
+    try { await library.deletePhoto(state.user.id, p.key); } catch (e) { console.warn(e); }
+  }
+  state.trash = state.trash.filter((x) => x.id !== p.id);
+  if (p.thumbUrl) URL.revokeObjectURL(p.thumbUrl);
+  if (p.fullUrl) URL.revokeObjectURL(p.fullUrl);
+  renderTrash();
+  updateAccountUI();
+  toast('已彻底删除');
+}
+
+async function emptyTrash() {
+  if (!state.trash.length) return;
+  if (!confirm(`清空回收站？${state.trash.length} 张照片将被彻底删除，无法恢复。`)) return;
+  if (state.user) {
+    try { await state.saveChain; } catch (e) { /* ignore */ }
+    for (const p of state.trash) {
+      if (!p.saved) continue;
+      try { await library.deletePhoto(state.user.id, p.key); } catch (e) { console.warn(e); }
+    }
+  }
+  for (const p of state.trash) {
+    if (p.thumbUrl) URL.revokeObjectURL(p.thumbUrl);
+    if (p.fullUrl) URL.revokeObjectURL(p.fullUrl);
+  }
+  state.trash = [];
+  renderTrash();
+  updateAccountUI();
+  toast('回收站已清空');
+}
+
+async function purgeExpiredTrash() {
+  const cutoff = Date.now() - 30 * 86400000;
+  const expired = state.trash.filter((p) => p.deletedAt && p.deletedAt < cutoff);
+  if (!expired.length) return;
+  if (state.user) {
+    for (const p of expired) {
+      if (!p.saved) continue;
+      try { await library.deletePhoto(state.user.id, p.key); } catch (e) { console.warn(e); }
+    }
+  }
+  const ids = new Set(expired.map((p) => p.id));
+  state.trash = state.trash.filter((p) => !ids.has(p.id));
+  toast(`已自动清理 ${expired.length} 张超过 30 天的照片`);
+}
+
+function startTemplate(id) {
+  const template = TEMPLATES.find((t) => t.id === id);
+  if (!template) return;
+  const photos = templatePhotos();
+  if (!photos.length) { toast('先导入照片，再套用模板'); return; }
+  if (state.selecting) setSelecting(false);
+  try {
+    openSlideshow(photos, template.id);
+  } catch (e) {
+    toast(e.message || '无法播放这个模板');
+  }
+}
+
+function updateBottomNav() {
+  if (!bottomNav) return;
+  const appVisible = appShell && !appShell.classList.contains('hidden');
+  const hide = !appVisible || state.selecting || !!state.lightboxId;
+  bottomNav.classList.toggle('hidden', hide);
+  $$('#bottomNav [data-nav]').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.nav === state.view);
+  });
+}
+
+function routeFromHash() {
+  if (location.hash === '#/templates') return { view: 'templates' };
+  if (location.hash === '#/trash') return { view: 'trash' };
+  return { view: 'photos', category: categoryFromHash() };
+}
+
+function applyView(view, category) {
+  state.view = view;
+  if (view !== 'photos' && state.selecting) setSelecting(false);
+  if (state.lightboxId) closeLightbox();
+  mainEl.classList.toggle('hidden', view !== 'photos');
+  templatePage.classList.toggle('hidden', view !== 'templates');
+  trashPage.classList.toggle('hidden', view !== 'trash');
+  if (view === 'templates') {
+    renderTemplates();
+  } else if (view === 'trash') {
+    renderTrash();
+  } else if (view === 'photos') {
+    if (category) state.category = category;
+    state.subcategory = 'all';
+    state.burstOnly = false;
+    renderAll();
+  }
+  updateBottomNav();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+function navigateTo(view) {
+  if (view === 'photos') {
+    const hash = state.category === 'all' ? '#/all' : categoryHash(state.category);
+    if (location.hash === hash) applyView('photos', state.category);
+    else location.hash = hash;
+    return;
+  }
+  const hash = '#/' + view;
+  if (location.hash === hash) applyView(view);
+  else location.hash = hash;
 }
 
 /* ---------------- 大图 ---------------- */
@@ -1035,6 +1398,7 @@ function openLightbox(id) {
   state.lightboxId = id;
   lightbox.classList.remove('hidden');
   document.body.classList.add('locked');
+  updateBottomNav();
   renderLightbox();
 }
 
@@ -1045,6 +1409,7 @@ function closeLightbox() {
   lightbox.classList.add('hidden');
   document.body.classList.remove('locked');
   lbStage.innerHTML = '';
+  updateBottomNav();
 }
 
 function goLightbox(delta) {
@@ -1284,6 +1649,7 @@ async function enterApp(user) {
   document.body.classList.remove('locked');
 
   state.photos = [];
+  state.trash = [];
   state.savedCount = 0;
   state.lightboxId = null;
   state.album = 'all';
@@ -1292,21 +1658,27 @@ async function enterApp(user) {
   state.type = 'all';
   state.typeSub = 'all';
   state.burstOnly = false;
+  state.view = 'photos';
   state.filters.season = 'all';
   state.viewIds = [];
   endSelecting();
 
   try {
     const records = await library.loadPhotos(user.id);
-    state.photos = records.map(library.recordToPhoto);
-    state.savedCount = records.length;
+    const photos = records.map(library.recordToPhoto);
+    state.photos = photos.filter((p) => !p.deletedAt);
+    state.trash = photos.filter((p) => p.deletedAt);
+    state.savedCount = state.photos.length;
     markBursts(state.photos);
+    await purgeExpiredTrash();
   } catch (e) {
     console.warn(e);
     toast(`读取本机相册失败：${e.message}`, 4500);
   }
 
-  renderAll();
+  const route = routeFromHash();
+  if (route.view === 'photos') state.category = route.category;
+  applyView(route.view, route.category);
   updateAccountUI();
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 
@@ -1323,6 +1695,7 @@ function enterGuest() {
   state.saveDisabled = false;
   if (!keep) {
     state.photos = [];
+    state.trash = [];
     state.savedCount = 0;
     overrides = {};
     state.lightboxId = null;
@@ -1336,7 +1709,9 @@ function enterGuest() {
   }
   authScreen.classList.add('hidden');
   appShell.classList.remove('hidden');
-  renderAll();
+  const route = routeFromHash();
+  if (route.view === 'photos') state.category = route.category;
+  applyView(route.view, route.category);
   updateAccountUI();
   maybeLoadDemo();
   if (!keep) toast('访客模式：照片只保留在本次会话，刷新后清空', 4200);
@@ -1455,6 +1830,33 @@ function bindEvents() {
   $('#demoBtn').addEventListener('click', loadDemo);
   $('#heroDemo').addEventListener('click', loadDemo);
 
+  bottomNav.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-nav]');
+    if (!btn) return;
+    navigateTo(btn.dataset.nav);
+  });
+  templateGrid.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-template]');
+    if (!btn) return;
+    e.preventDefault();
+    startTemplate(btn.dataset.template);
+  });
+  trashGrid.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-trash-action]');
+    if (!btn) return;
+    const p = state.trash.find((x) => x.id === btn.dataset.photo);
+    if (!p) return;
+    if (btn.dataset.trashAction === 'restore') restorePhoto(p);
+    else deleteForever(p);
+  });
+  trashRestoreAll.addEventListener('click', async () => {
+    if (!state.trash.length) return;
+    const list = state.trash.slice();
+    for (const p of list) await restorePhoto(p);
+    toast(`已恢复 ${list.length} 张`);
+  });
+  trashEmptyBtn.addEventListener('click', emptyTrash);
+
   fileInput.addEventListener('change', () => {
     const files = [...fileInput.files];
     fileInput.value = '';
@@ -1494,6 +1896,42 @@ function bindEvents() {
   });
   grid.addEventListener('dragend', () => {
     $$('.card.dragging').forEach((el) => el.classList.remove('dragging'));
+  });
+
+  layoutToggle.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-layout]');
+    if (!btn || btn.dataset.layout === state.layout) return;
+    state.layout = btn.dataset.layout;
+    if (state.layout === 'timeline') {
+      state.category = 'all';
+      state.subcategory = 'all';
+      state.type = 'all';
+      state.typeSub = 'all';
+      state.burstOnly = false;
+      state.filters.season = 'all';
+      if (location.hash && location.hash !== '#/all') {
+        location.hash = '#/all';
+        return;
+      }
+    }
+    updateLayoutUI();
+    renderGrid();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  });
+
+  timelineView.addEventListener('click', (e) => {
+    const card = e.target.closest('.tl-card');
+    if (!card) return;
+    if (state.selecting) toggleSelect(card.dataset.id);
+    else openLightbox(card.dataset.id);
+  });
+  timelineView.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    const card = e.target.closest('.tl-card');
+    if (!card) return;
+    e.preventDefault();
+    if (state.selecting) toggleSelect(card.dataset.id);
+    else openLightbox(card.dataset.id);
   });
 
   selAlbum.innerHTML = '<option value="">移到分类…</option>' +
@@ -1811,6 +2249,7 @@ function bindEvents() {
     document.body.classList.remove('locked');
     lbStage.innerHTML = '';
     state.photos = [];
+    state.trash = [];
     state.viewIds = [];
     state.lightboxId = null;
     state.saveDisabled = false;
@@ -1838,25 +2277,26 @@ function bindEvents() {
 function switchCategory(id) {
   const next = id === 'all' || CATEGORY_MAP[id] ? id : 'all';
   if (state.selecting) setSelecting(false);
+  state.view = 'photos';
   state.category = next;
   state.subcategory = 'all';
   state.burstOnly = false;
   if (location.hash !== categoryHash(next)) {
     location.hash = categoryHash(next);
   } else {
-    renderTaxonomy();
-    renderGrid();
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    applyView('photos', next);
   }
 }
 
 window.addEventListener('hashchange', () => {
-  state.category = categoryFromHash();
-  state.subcategory = 'all';
-  state.burstOnly = false;
-  renderTaxonomy();
-  renderGrid();
-  window.scrollTo({ top: 0, behavior: 'smooth' });
+  const route = routeFromHash();
+  if (route.view === 'photos') {
+    state.view = 'photos';
+    state.category = route.category;
+    applyView('photos', route.category);
+  } else {
+    applyView(route.view);
+  }
 });
 
 function switchView(view) {

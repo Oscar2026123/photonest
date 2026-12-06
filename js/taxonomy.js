@@ -157,9 +157,18 @@ export function deriveTaxonomy(p = {}) {
   const isGame = !!p.gameTitle || /game|steam|原神|cs2|游戏/i.test(namePath);
   const isScreen = SCREEN_REC.test(namePath);
   const isIdPhoto = /证件照|证件|身份证|护照|签证|驾照|id[\s_-]?(photo|card)/i.test(namePath) && (p.faceCount || 0) >= 1;
+  const f = p.features || {};
+  const aspect = f.aspect || (p.width && p.height ? p.width / p.height : 0);
+  const idLike = isIdPhoto || (
+    (p.faceCount || 0) >= 1
+    && aspect > 0.62 && aspect < 0.92
+    && (f.bgUniformity || 0) > 0.55
+    && (f.skinCenterShare || 0) > 0.32
+    && ((f.bgWhiteRatio || 0) > 0.38 || (f.bgBlueRatio || 0) > 0.28)
+  );
 
   let type = 'other';
-  if (isIdPhoto) type = 'real';
+  if (idLike) type = 'real';
   else if (p.kind === 'video') type = isScreen ? 'screen' : 'video';
   else if (p.animated) type = 'other';
   else if (isAI) type = 'ai';
@@ -174,7 +183,7 @@ export function deriveTaxonomy(p = {}) {
 
   let category = 'other';
   let sub = null;
-  if (isIdPhoto) {
+  if (idLike) {
     category = 'people';
     sub = 'id';
   } else if (album === 'portrait') {
@@ -189,9 +198,20 @@ export function deriveTaxonomy(p = {}) {
     sub = 'night';
   } else if (album === 'landscape') {
     category = 'landscape';
+    if ((f.bottomBlue || 0) > 0.30 && (f.topBlue || 0) > 0.15) sub = 'sea';
+    else if ((f.topBlue || 0) > 0.42 && (f.greenRatio || 0) < 0.16) sub = 'sky';
+    else if ((f.greenRatio || 0) > 0.28 && (f.bottomGreen || 0) > 0.32) sub = 'mountain';
   } else if (album === 'panorama') {
     category = 'landscape';
     if ((p.features && p.features.blueRatio > 0.2) || /pano|海|sea|beach/i.test(namePath)) sub = 'sea';
+  } else if (album === 'other' && type === 'real'
+    && (f.verticalEdgeRatio || 0) > 0.58 && (f.edge || 0) > 0.11
+    && (f.greenRatio || 0) < 0.16 && (f.whiteRatio || 0) < 0.30 && aspect > 1.02) {
+    category = 'architecture';
+  } else if (album === 'other' && type === 'real'
+    && (f.greenRatio || 0) > 0.40 && (f.topBlue || 0) < 0.22 && (f.edge || 0) > 0.08) {
+    category = 'nature';
+    sub = 'plant';
   } else if (album === 'game' || album === 'screenshot') {
     const fromTag = contentFromTag(p.contentTag, p);
     if (fromTag) { category = fromTag.category; sub = fromTag.sub; }
