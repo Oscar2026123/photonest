@@ -211,6 +211,10 @@
             <p id="viewSub"></p>
           </div>
           <div class="view-tools">
+            <div class="layout-toggle" id="layoutToggle" role="group" aria-label="布局">
+              <button data-layout="grid" class="active">网格</button>
+              <button data-layout="timeline">时间轴</button>
+            </div>
             <button class="btn ghost" id="selectBtn">选择</button>
             <label class="search">
               <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="11" cy="11" r="6.5" stroke="currentColor" stroke-width="1.8"/><path d="M16 16l4 4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
@@ -255,6 +259,7 @@
         </div>
 
         <div id="grid" class="grid"></div>
+        <div id="timelineView" class="timeline-view hidden"></div>
         <div id="emptyView" class="empty-view hidden">
           <div class="empty-art">◍</div>
           <h3>没有匹配的照片</h3>
@@ -264,6 +269,47 @@
       </div>
     </section>
   </main>
+
+  <section class="page-view hidden" id="templatePage">
+    <div class="page-head">
+      <div>
+        <p class="eyebrow">TEMPLATE GALLERY · 本地放映</p>
+        <h2>模板</h2>
+        <p>选一套模板，把当前照片填进去；点「使用当前照片」直接全屏播放。</p>
+      </div>
+      <span class="page-count" id="templateCount">当前 0 张照片</span>
+    </div>
+    <div class="template-grid" id="templateGrid"></div>
+  </section>
+
+  <section class="page-view hidden" id="trashPage">
+    <div class="page-head">
+      <div>
+        <p class="eyebrow">RECENTLY DELETED · 本机回收站</p>
+        <h2>最近删除</h2>
+        <p>删除的照片会保留 30 天，到期自动清理；恢复后回到原分类。</p>
+      </div>
+      <div class="trash-tools">
+        <span class="page-count" id="trashCount">0 张</span>
+        <button class="btn ghost" id="trashRestoreAll">恢复全部</button>
+        <button class="btn subtle danger" id="trashEmpty">清空回收站</button>
+      </div>
+    </div>
+    <div class="trash-grid" id="trashGrid"></div>
+    <div class="trash-empty hidden" id="trashEmptyState">
+      <div>
+        <b>回收站是空的</b>
+        删除的照片会先放在这里，30 天内可以恢复。
+        <small>清空回收站才会真正释放本机空间。</small>
+      </div>
+    </div>
+  </section>
+
+  <nav class="bottom-nav hidden" id="bottomNav" aria-label="主导航">
+    <button data-nav="photos"><span class="bi">▦</span>照片</button>
+    <button data-nav="templates"><span class="bi">✦</span>模板</button>
+    <button data-nav="trash"><span class="bi">♲</span>最近删除</button>
+  </nav>
 </div>
 
 <div id="lightbox" class="lightbox hidden" role="dialog" aria-modal="true" aria-label="照片详情">

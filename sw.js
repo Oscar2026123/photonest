@@ -1,5 +1,5 @@
 /* 拾光相册 Service Worker：缓存应用外壳，离线也能打开（照片仍在本地处理） */
-const CACHE = 'photonest-v4';
+const CACHE = 'photonest-v8';
 const SHELL = [
   './',
   './index.html',
@@ -18,6 +18,7 @@ const SHELL = [
   './js/metadata.js',
   './js/pipeline.js',
   './js/taxonomy.js',
+  './js/slideshow.js',
 ];
 
 self.addEventListener('install', (event) => {
